@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:isolate';
 
 /// A serial, killable worker. A Dart Future timeout alone does not interrupt
@@ -18,7 +17,7 @@ class TopicRegexEngine {
       if (_disposed) throw StateError('Regex worker disposed');
       return _request(pattern, titles);
     });
-    _tail = request.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _tail = request.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return request;
   }
 
@@ -36,7 +35,7 @@ class TopicRegexEngine {
             unawaited(
               starting.then<void>(
                 (isolate) => isolate.kill(priority: Isolate.immediate),
-                onError: (Object _, StackTrace __) {},
+                onError: (Object _, StackTrace _) {},
               ),
             );
             rethrow;
@@ -77,7 +76,7 @@ class TopicRegexEngine {
   static void _serve(SendPort ready) {
     final port = ReceivePort();
     ready.send(port.sendPort);
-    final compiled = LinkedHashMap<String, RegExp>();
+    final compiled = <String, RegExp>{};
     port.listen((request) {
       final (reply, pattern, titles) =
           request as (SendPort, String, List<String>);

@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/s.dart';
@@ -36,7 +34,7 @@ class TopicRegexResults {
 
   final void Function()? onFailure;
   final TopicRegexEngine _worker = TopicRegexEngine();
-  final _titles = LinkedHashMap<String, bool>();
+  final _titles = <String, bool>{};
   String? _pattern;
   bool _failed = false;
   int _revision = 0;

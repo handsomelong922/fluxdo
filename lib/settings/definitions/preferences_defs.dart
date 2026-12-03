@@ -108,8 +108,9 @@ List<SettingsGroup> buildPreferencesGroups(BuildContext context) {
           wrapSubtitle: true,
           getDynamicSubtitle: (ref) {
             final prefs = ref.watch(preferencesProvider);
-            if (prefs.topicRegex.enabled)
+            if (prefs.topicRegex.enabled) {
               return l10n.preferences_topicRegexMode;
+            }
             final count = prefs.topicFilterKeywords.length;
             if (count == 0) return null;
             return l10n.preferences_topicFilterKeywordsCount(count);
@@ -772,8 +773,9 @@ Future<void> showTopicFilterKeywordsDialog(
   if (result == null || !context.mounted) return;
   final notifier = ref.read(preferencesProvider.notifier);
   if (!await notifier.setTopicRegex(result.regex)) {
-    if (context.mounted)
+    if (context.mounted) {
       ToastService.showError(context.l10n.preferences_topicRegexUnavailable);
+    }
     return;
   }
   await notifier.setTopicFilterKeywords(result.keywords);
@@ -905,11 +907,12 @@ class _TopicFilterKeywordsDialogState
                   if (_regex.busy) return;
                   setState(() => _saving = true);
                   if (!await _regex.check(preview: false)) {
-                    if (mounted)
+                    if (mounted) {
                       setState(() {
                         _saving = false;
                         if (_regex.error != null) _useRegex = true;
                       });
+                    }
                     return;
                   }
                   if (!context.mounted) return;

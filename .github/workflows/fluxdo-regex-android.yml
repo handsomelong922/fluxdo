@@ -6,8 +6,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main, fluxdo-regex-review]
-    paths:
-      - '.github/workflows/fluxdo-regex-android.yml'
 
 permissions: {}
 concurrency:
@@ -51,6 +49,14 @@ jobs:
           cp scripts/ci/fluxdo_regex/{plan,state}.sh "$RUNNER_TEMP/fork-tools/"
           state="$RUNNER_TEMP/fork-tools/state.sh"
           bash scripts/ci/fluxdo_regex/test_sync.sh
+          if [[ "$GITHUB_EVENT_NAME" = push && "$GITHUB_REF" = refs/heads/main ]]; then
+            before=$(jq -r .before "$GITHUB_EVENT_PATH")
+            if git cat-file -e "$before^{commit}" 2>/dev/null &&
+               git diff --quiet "$before" "$GITHUB_SHA" -- .github/workflows/fluxdo-regex-android.yml; then
+              echo 'Routine main push; the scheduled/manual check will handle this source' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           if [[ "$GITHUB_EVENT_NAME" = schedule ]]; then
             set +e
             bash "$state" due
@@ -183,12 +189,13 @@ jobs:
       - name: Install native tools
         run: |
           cargo install cargo-ndk --locked
-          sudo apt-get update && sudo apt-get install -y cmake
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Test source before compiling
         if: matrix.abi == 'arm64-v8a'
         run: |
           flutter pub get --enforce-lockfile
           dart tool/project_prep.dart test
+          mkdir -p assets/certs
           flutter test test/modules/topic_regex test/utils/topic_keyword_filter_test.dart test/utils/load_more_coordinator_test.dart test/architecture
       - name: Build unsigned Release variant
         env:
