@@ -1,0 +1,41 @@
+name: FluxDO exact signed preview startup verification
+on:
+  push:
+    branches: [fluxdo-regex-startup-review]
+permissions:
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'handsomelong922/fluxdo' && github.ref == 'refs/heads/fluxdo-regex-startup-review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apks
+          path: signed
+          run-id: 47161471836
+          github-token: ${{ github.token }}
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: >-
+            bash -euo pipefail -c '
+            adb install signed/fluxdo-regex-x86_64.apk;
+            adb logcat -c;
+            pkg=com.github.lingyan000.fluxdo;
+            component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tail -n 1 | tr -d "\r");
+            test "${component%%/*}" = "$pkg";
+            adb shell am start -W -n "$component" | tee "$RUNNER_TEMP/startup";
+            grep -q "Status: ok" "$RUNNER_TEMP/startup";
+            sleep 8;
+            adb shell pidof "$pkg" | grep -Eq "[0-9]+";
+            adb logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/startup-errors";
+            if grep -F "Process: $pkg," "$RUNNER_TEMP/startup-errors"; then exit 1; fi'
