@@ -237,6 +237,7 @@ class TopicCardPrewarmScope extends StatelessWidget {
     this.statsAvailableWidth,
     this.messageStyle = false,
     this.compactPinned = false,
+    this.customTitleColor,
     required this.child,
   });
 
@@ -247,6 +248,7 @@ class TopicCardPrewarmScope extends StatelessWidget {
 
   /// 仅话题发现列表使用紧凑置顶；历史、书签等列表照常预热普通卡片。
   final bool compactPinned;
+  final Color? customTitleColor;
   final Widget child;
 
   @override
@@ -260,6 +262,7 @@ class TopicCardPrewarmScope extends StatelessWidget {
         statsAvailableWidth,
         messageStyle,
         compactPinned,
+        customTitleColor,
         identityHashCode(categoryMap),
         TopicCardStyleScope.current,
       ),
@@ -272,6 +275,7 @@ class TopicCardPrewarmScope extends StatelessWidget {
           categoryMap: categoryMap,
           statsAvailableWidth: statsAvailableWidth,
           messageStyle: messageStyle,
+          customTitleColor: customTitleColor,
         );
       },
       child: child,

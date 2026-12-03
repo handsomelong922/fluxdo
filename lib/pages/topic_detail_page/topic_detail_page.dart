@@ -33,6 +33,7 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import '../../models/draft.dart';
+import '../../modules/personal_topic_ui/topic_detail_actions.dart';
 import '../../models/nested_topic.dart';
 import '../../models/nested_reading_position.dart';
 import '../../providers/nested_reading_provider.dart';
@@ -1498,7 +1499,26 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
       );
     }
 
-    // 正常模式下的 AppBar
+    if (!_usesEmbeddedMobileWorkspaceChrome) {
+      return TopicDetailActions(
+        back: widget.embeddedMode
+            ? (widget.onEmbeddedBack == null
+                  ? null
+                  : BackButton(onPressed: widget.onEmbeddedBack))
+            : const BackButton(),
+        search: _buildSearchAction(),
+        more: detail == null
+            ? null
+            : _buildMoreMenuAction(
+                detail: detail,
+                notifier: notifier,
+                canEditTopic: _canEditTopic(detail),
+                includeAiAssistant: true,
+              ),
+      );
+    }
+
+    // 工作区保留专用的切换和关闭控件。
     return PreferredSize(
       preferredSize: const Size.fromHeight(kToolbarHeight),
       child: ValueListenableBuilder<bool>(
@@ -1813,7 +1833,12 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
     required TopicDetail detail,
     required TopicDetailNotifier notifier,
     required bool canEditTopic,
+    bool includeAiAssistant = false,
   }) {
+    final showAiAssistant =
+        includeAiAssistant &&
+        !ref.watch(preferencesProvider.select((p) => p.aiSwipeEntry)) &&
+        ref.watch(hasAvailableAiModelProvider);
     final bookmarkTarget = _bookmarkEditTarget(detail);
     final hasEditableBookmark = bookmarkTarget != null || detail.bookmarked;
     final isInReadLater = ref
@@ -2014,6 +2039,12 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
         ),
       ],
       onSelected: (value) {
+        if (value == 'personal_ui_ai_assistant') {
+          Future<void>.delayed(Duration.zero, () {
+            if (mounted) _showAiAssistantSheet(detail);
+          });
+          return;
+        }
         // 行内展开的订阅子项：value 形如 'subscribe_level_<int>'
         const subscribePrefix = 'subscribe_level_';
         if (value.startsWith(subscribePrefix)) {
@@ -2097,6 +2128,15 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
         );
       },
       itemBuilder: (context) => [
+        if (showAiAssistant)
+          PopupMenuItem(
+            value: 'personal_ui_ai_assistant',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Symbols.auto_awesome_rounded),
+              title: Text(context.l10n.topicDetail_aiAssistant),
+            ),
+          ),
         if (!detail.isPrivateMessage)
           PopupMenuItem(
             value: 'reader_mode',
@@ -3359,12 +3399,15 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
       });
     }
 
-    // AppBar 两个分支高度恒为 kToolbarHeight(搜索 AppBar 无 bottom,
-    // 正常分支自身就是 PreferredSize(kToolbarHeight)),外层声明恒定
-    // 高度后,内部随 detail 重建不影响 Scaffold 布局
+    final inSearchMode = ref.watch(
+      topicSearchProvider(widget.topicId).select((state) => state.isSearchMode),
+    );
+    final actionsHeight = inSearchMode || _usesEmbeddedMobileWorkspaceChrome
+        ? kToolbarHeight
+        : TopicDetailActions.height;
     final topicScaffold = Scaffold(
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
+        preferredSize: Size.fromHeight(actionsHeight),
         child: Consumer(
           builder: (context, ref, _) {
             final detail = ref.watch(topicDetailProvider(params)).value;

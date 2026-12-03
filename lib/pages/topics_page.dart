@@ -3106,6 +3106,10 @@ class _TopicListState extends ConsumerState<_TopicList>
     final topicCardStyle = ref.watch(
       preferencesProvider.select((p) => p.topicCardStyle),
     );
+    final savedTitleColor = topicCardStyle.titleColor;
+    final customTitleColor = savedTitleColor == null
+        ? null
+        : Color(savedTitleColor);
 
     // 桌面端：注册 J/K/Enter 导航到主面板快捷键
     if (PlatformUtils.isDesktop && isCurrentTab) {
@@ -3138,6 +3142,7 @@ class _TopicListState extends ConsumerState<_TopicList>
         return TopicCardPrewarmScope(
           topics: topics,
           compactPinned: true,
+          customTitleColor: customTitleColor,
           categoryMap: widget.categoryMap,
           statsAvailableWidth: statsAvailableWidth,
           child: DesktopRefreshIndicator(
@@ -3316,6 +3321,8 @@ class _TopicListState extends ConsumerState<_TopicList>
                                   _syncKeyboardFocusToTopicId(topic.id);
                                   _openTopic(topic);
                                 },
+                                tapRightQuarter: true,
+                                customTitleColor: customTitleColor,
                                 enableLongPress: enableLongPress,
                                 highlightColor: color,
                                 categoryMap: widget.categoryMap,
@@ -3357,6 +3364,8 @@ class _TopicListState extends ConsumerState<_TopicList>
                             _syncKeyboardFocusToTopicId(topic.id);
                             _openTopic(topic);
                           },
+                          tapRightQuarter: true,
+                          customTitleColor: customTitleColor,
                           enableLongPress: enableLongPress,
                           categoryMap: widget.categoryMap,
                           statsAvailableWidth: statsAvailableWidth,

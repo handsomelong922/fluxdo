@@ -9,6 +9,7 @@ import '../l10n/s.dart';
 import '../models/category.dart';
 import '../models/topic.dart';
 import '../models/topic_card_style.dart';
+import '../modules/personal_topic_ui/topic_title_color_dialog.dart';
 import '../providers/preferences_provider.dart';
 import '../utils/responsive.dart';
 import '../widgets/topic/painted_topic_card.dart';
@@ -78,6 +79,23 @@ class _TopicCardStyleSettingsPageState
     ref.read(preferencesProvider.notifier).setTopicCardStyle(style);
   }
 
+  Future<void> _chooseTitleColor() async {
+    final style = ref.read(preferencesProvider).topicCardStyle;
+    final initial =
+        style.titleColor ?? Theme.of(context).colorScheme.onSurface.toARGB32();
+    final selected = await showInteractionDialog<int>(
+      context: context,
+      builder: (_) => TopicTitleColorDialog(initialColor: initial),
+    );
+    if (!mounted || selected == null) return;
+    _update(
+      ref
+          .read(preferencesProvider)
+          .topicCardStyle
+          .copyWith(titleColor: selected),
+    );
+  }
+
   Future<void> _setAllowExcerptFetch(bool value) async {
     if (value) {
       if (_confirmingExcerptFetch) return;
@@ -139,7 +157,30 @@ class _TopicCardStyleSettingsPageState
         ),
         const SizedBox(height: 12),
         SegmentedCardGroup(
-          children: [_buildTitleFontSizeSlider(theme, l10n, style)],
+          children: [
+            _buildTitleFontSizeSlider(theme, l10n, style),
+            ListTile(
+              title: Text(l10n.topicCardStyle_titleColor),
+              subtitle: Text(
+                style.titleColor == null
+                    ? l10n.topicCardStyle_titleColorTheme
+                    : '#${(style.titleColor! & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+              ),
+              trailing: style.titleColor == null
+                  ? null
+                  : IconButton(
+                      tooltip: l10n.topicCardStyle_titleColorTheme,
+                      icon: const Icon(Symbols.refresh_rounded),
+                      onPressed: () => _update(
+                        ref
+                            .read(preferencesProvider)
+                            .topicCardStyle
+                            .copyWith(resetTitleColor: true),
+                      ),
+                    ),
+              onTap: _chooseTitleColor,
+            ),
+          ],
         ),
         const SizedBox(height: 24),
 
@@ -303,6 +344,7 @@ class _TopicCardStyleSettingsPageState
         .clamp(0.0, Breakpoints.maxContentWidth - 32)
         .toDouble();
 
+    final color = style.titleColor == null ? null : Color(style.titleColor!);
     // 内容预览关闭时保留原有自绘预览和统计展示方式。
     if (!style.showExcerpt && !style.showImages) {
       final layout = TopicCardLayout.obtain(
@@ -314,6 +356,7 @@ class _TopicCardStyleSettingsPageState
         emojiUrlOf: topicCardEmojiUrlResolver,
         statsAvailableWidth: 9999,
         style: style,
+        customTitleColor: color,
       );
       return IgnorePointer(
         child: SizedBox(
@@ -327,6 +370,7 @@ class _TopicCardStyleSettingsPageState
       width: cardWidth,
       child: TopicCard(
         topic: _previewTopic!,
+        customTitleColor: color,
         categoryMap: {1: _previewCategory!},
         statsAvailableWidth: 9999,
         middleWidget: (style.showExcerpt || style.showImages)

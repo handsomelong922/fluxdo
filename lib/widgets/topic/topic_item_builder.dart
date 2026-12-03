@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/category.dart';
 import '../../models/topic.dart';
+import '../../modules/personal_topic_ui/topic_tap_region.dart';
 import '../../models/topic_card_style.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,6 +53,7 @@ TopicCardLayout obtainTopicItemLayout({
   double? availableWidth,
   double? statsAvailableWidth,
   bool messageStyle = false,
+  Color? customTitleColor,
 }) {
   final cardWidth = availableWidth ?? topicCardWidthFor(context);
   final categoryId = int.tryParse(topic.categoryId);
@@ -64,6 +66,7 @@ TopicCardLayout obtainTopicItemLayout({
     emojiUrlOf: topicCardEmojiUrlResolver,
     statsAvailableWidth: statsAvailableWidth ?? (cardWidth - 64),
     messageStyle: messageStyle,
+    customTitleColor: customTitleColor,
   );
 }
 
@@ -82,6 +85,8 @@ Widget buildTopicItem({
   required VoidCallback onTap,
   VoidCallback? onMiddleClick,
   required bool enableLongPress,
+  bool tapRightQuarter = false,
+  Color? customTitleColor,
   TopicItemStyle style = TopicItemStyle.standard,
   TopicGroupSlot? group,
   Color? highlightColor,
@@ -113,17 +118,16 @@ Widget buildTopicItem({
       );
 
   // 从实际卡身接管画面；桌面的居中约束留在来源外层。
-  VoidCallback? longPressFor(BuildContext cardContext) => enableLongPress
-      ? () => TopicPreviewDialog.show(
-          context,
-          topic: topic,
-          onOpen: onTap,
-          actions: previewActions,
-          customActionPanelBuilder: previewCustomActionPanelBuilder,
-          sourceContext: cardContext,
-          anchorColor: anchorColor,
-        )
-      : null;
+  VoidCallback previewFor(BuildContext cardContext) =>
+      () => TopicPreviewDialog.show(
+        context,
+        topic: topic,
+        onOpen: onTap,
+        actions: previewActions,
+        customActionPanelBuilder: previewCustomActionPanelBuilder,
+        sourceContext: cardContext,
+        anchorColor: anchorColor,
+      );
 
   // 长按意图预加载(正文):移动端按住不动 250ms / 桌面右键按下即触发,
   // 弹窗打开时正文多已在路上。chat 类场景没有话题 id 的不适用(调用
@@ -171,58 +175,75 @@ Widget buildTopicItem({
           availableWidth: availableWidth,
           statsAvailableWidth: statsAvailableWidth,
           messageStyle: messageStyle,
+          customTitleColor: customTitleColor,
         )
       : null;
 
   // 自绘路径:排版全局缓存 + 单渲染对象。宽度口径见
   // [topicCardWidthFor];分类表由调用方传入(未传时不查,分类行缺分
   // 类名 —— 各列表页均已传)
+  final bottomGap = grouped
+      ? (lastInGroup
+            ? PinnedTopicsGroup.trailingGap
+            : SegmentedCardItem.gapOf(context, PinnedTopicsGroup.gap))
+      : (compact ? 6.0 : 8.0);
   final Widget child = MorphingDialogAnchor(
-    enabled: enableLongPress,
-    bottomGap: grouped
-        ? (lastInGroup
-              ? PinnedTopicsGroup.trailingGap
-              : SegmentedCardItem.gapOf(context, PinnedTopicsGroup.gap))
-        : (compact ? 6 : 8),
+    enabled: enableLongPress || tapRightQuarter,
+    bottomGap: bottomGap,
     builder: (cardContext) {
-      if (compact) {
-        return CompactTopicCard(
+      final preview = previewFor(cardContext);
+      final onLongPress = enableLongPress ? preview : null;
+      Widget card(VoidCallback onCardTap) {
+        if (compact) {
+          return CompactTopicCard(
+            topic: topic,
+            customTitleColor: customTitleColor,
+            onTap: onCardTap,
+            onMiddleClick: onMiddleClick,
+            onLongPress: onLongPress,
+            onPreviewIntent: previewIntent,
+            isSelected: isSelected,
+            highlightColor: highlightColor,
+            categoryMap: categoryMap,
+            group: group,
+          );
+        }
+        if (paintedLayout != null) {
+          return PaintedTopicCard(
+            layout: paintedLayout,
+            onTap: onCardTap,
+            onMiddleClick: onMiddleClick,
+            onLongPress: onLongPress,
+            onPreviewIntent: previewIntent,
+            isSelected: isSelected,
+            highlightColor: highlightColor,
+          );
+        }
+        return TopicCard(
           topic: topic,
-          onTap: onTap,
+          customTitleColor: customTitleColor,
+          onTap: onCardTap,
           onMiddleClick: onMiddleClick,
-          onLongPress: longPressFor(cardContext),
+          onLongPress: onLongPress,
           onPreviewIntent: previewIntent,
           isSelected: isSelected,
           highlightColor: highlightColor,
+          topWidget: topWidget,
+          middleWidget: effectiveMiddleWidget,
+          messageStyle: messageStyle,
           categoryMap: categoryMap,
-          group: group,
+          statsAvailableWidth: statsAvailableWidth,
         );
       }
-      if (paintedLayout != null) {
-        return PaintedTopicCard(
-          layout: paintedLayout,
-          onTap: onTap,
-          onMiddleClick: onMiddleClick,
-          onLongPress: longPressFor(cardContext),
-          onPreviewIntent: previewIntent,
-          isSelected: isSelected,
-          highlightColor: highlightColor,
-        );
-      }
-      return TopicCard(
-        topic: topic,
-        onTap: onTap,
-        onMiddleClick: onMiddleClick,
-        onLongPress: longPressFor(cardContext),
-        onPreviewIntent: previewIntent,
-        isSelected: isSelected,
-        highlightColor: highlightColor,
-        topWidget: topWidget,
-        middleWidget: effectiveMiddleWidget,
-        messageStyle: messageStyle,
-        categoryMap: categoryMap,
-        statsAvailableWidth: statsAvailableWidth,
-      );
+
+      return tapRightQuarter
+          ? TopicTapRegion(
+              bottomGap: bottomGap,
+              onOpen: onTap,
+              onPreview: preview,
+              builder: card,
+            )
+          : card(onTap);
     },
   );
 

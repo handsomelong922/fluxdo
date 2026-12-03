@@ -81,7 +81,7 @@ class TopicDetailHeader extends ConsumerWidget {
     }
 
     return Container(
-      padding: EdgeInsets.fromLTRB(16, showTitle ? 20 : 12, 16, 16),
+      padding: EdgeInsets.fromLTRB(16, showTitle ? 8 : 12, 16, 16),
       decoration: BoxDecoration(
         color: PageBackgroundScope.contentColor(
           context,

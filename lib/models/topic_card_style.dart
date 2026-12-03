@@ -26,6 +26,7 @@ class TopicCardStyle {
 
   /// 标题字号(sp)。默认 15 = 现状;范围由设置页滑块约束(13~18)
   final double titleFontSize;
+  final int? titleColor;
 
   /// 关闭后话题卡头像强制静态(不下载/播放 gif 等动图),其他页面不受影响
   final bool animatedAvatar;
@@ -50,6 +51,7 @@ class TopicCardStyle {
     this.showViews = true,
     this.avatarLayout = TopicCardAvatarLayout.inline,
     this.titleFontSize = 15.0,
+    this.titleColor,
     this.animatedAvatar = true,
     this.showExcerpt = false,
     this.showImages = false,
@@ -69,6 +71,8 @@ class TopicCardStyle {
     bool? showViews,
     TopicCardAvatarLayout? avatarLayout,
     double? titleFontSize,
+    int? titleColor,
+    bool resetTitleColor = false,
     bool? animatedAvatar,
     bool? showExcerpt,
     bool? showImages,
@@ -83,6 +87,7 @@ class TopicCardStyle {
       showViews: showViews ?? this.showViews,
       avatarLayout: avatarLayout ?? this.avatarLayout,
       titleFontSize: titleFontSize ?? this.titleFontSize,
+      titleColor: resetTitleColor ? null : (titleColor ?? this.titleColor),
       animatedAvatar: animatedAvatar ?? this.animatedAvatar,
       showExcerpt: showExcerpt ?? this.showExcerpt,
       showImages: showImages ?? this.showImages,
@@ -108,6 +113,11 @@ class TopicCardStyle {
             : TopicCardAvatarLayout.inline,
         titleFontSize: ((json['titleFontSize'] as num?)?.toDouble() ?? 15.0)
             .clamp(13.0, 18.0),
+        titleColor: switch (json['titleColor']) {
+          final int value when value >= 0xFF000000 && value <= 0xFFFFFFFF =>
+            value,
+          _ => null,
+        },
         animatedAvatar: json['animatedAvatar'] as bool? ?? true,
         showExcerpt: json['showExcerpt'] as bool? ?? false,
         showImages: json['showImages'] as bool? ?? false,
@@ -128,6 +138,7 @@ class TopicCardStyle {
     'showViews': showViews,
     'avatarLayout': avatarLayout.name,
     'titleFontSize': titleFontSize,
+    if (titleColor != null) 'titleColor': titleColor,
     'animatedAvatar': animatedAvatar,
     'showExcerpt': showExcerpt,
     'showImages': showImages,
@@ -146,6 +157,7 @@ class TopicCardStyle {
         other.showViews == showViews &&
         other.avatarLayout == avatarLayout &&
         other.titleFontSize == titleFontSize &&
+        other.titleColor == titleColor &&
         other.animatedAvatar == animatedAvatar &&
         other.showExcerpt == showExcerpt &&
         other.showImages == showImages &&
@@ -162,6 +174,7 @@ class TopicCardStyle {
     showViews,
     avatarLayout,
     titleFontSize,
+    titleColor,
     animatedAvatar,
     showExcerpt,
     showImages,

@@ -231,6 +231,7 @@ class _MobileTopicTapSurfaceState extends State<_MobileTopicTapSurface> {
 class TopicCard extends ConsumerWidget {
   final Topic topic;
   final VoidCallback? onTap;
+  final Color? customTitleColor;
   final VoidCallback? onMiddleClick;
   final VoidCallback? onLongPress;
 
@@ -257,6 +258,7 @@ class TopicCard extends ConsumerWidget {
     super.key,
     required this.topic,
     this.onTap,
+    this.customTitleColor,
     this.onMiddleClick,
     this.onLongPress,
     this.onPreviewIntent,
@@ -285,9 +287,11 @@ class TopicCard extends ConsumerWidget {
     // "没点开过的旧话题"语义上也是没读,归入强调态,避免出现第三档深浅
     // onSurfaceVariant 与 onSurface 在部分主题下区分度不够,
     // 叠一层透明度让已读态明确退后
-    final titleColor = isFullyRead
-        ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75)
-        : theme.colorScheme.onSurface;
+    final titleColor =
+        customTitleColor ??
+        (isFullyRead
+            ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75)
+            : theme.colorScheme.onSurface);
     // 首行/末行的 meta 文本色
     final metaColor = theme.colorScheme.onSurfaceVariant.withValues(
       alpha: isFullyRead ? 0.6 : 0.8,
@@ -1004,6 +1008,7 @@ class TopicCard extends ConsumerWidget {
 class CompactTopicCard extends ConsumerWidget {
   final Topic topic;
   final VoidCallback? onTap;
+  final Color? customTitleColor;
   final VoidCallback? onMiddleClick;
   final VoidCallback? onLongPress;
   final VoidCallback? onPreviewIntent;
@@ -1018,6 +1023,7 @@ class CompactTopicCard extends ConsumerWidget {
     super.key,
     required this.topic,
     this.onTap,
+    this.customTitleColor,
     this.onMiddleClick,
     this.onLongPress,
     this.onPreviewIntent,
@@ -1068,9 +1074,11 @@ class CompactTopicCard extends ConsumerWidget {
         (grouped ? theme.textTheme.bodyMedium : theme.textTheme.labelMedium)
             ?.copyWith(
               fontWeight: isUnread ? FontWeight.w500 : FontWeight.w400,
-              color: isUnread
-                  ? theme.colorScheme.onSurface
-                  : theme.colorScheme.onSurfaceVariant,
+              color:
+                  customTitleColor ??
+                  (isUnread
+                      ? theme.colorScheme.onSurface
+                      : theme.colorScheme.onSurfaceVariant),
             );
     final needsRichTitle =
         category != null ||

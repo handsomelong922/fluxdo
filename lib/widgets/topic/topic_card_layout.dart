@@ -203,6 +203,7 @@ class TopicCardLayout {
     String? bandReminder,
     bool bandExpired = false,
     TopicCardStyle? style,
+    Color? customTitleColor,
   }) {
     // 私信卡不受话题卡自定义样式影响:强制回默认。列表调用方不传
     // style 时直读全局快照(预览页显式传草稿值)
@@ -220,6 +221,7 @@ class TopicCardLayout {
       bandExpired,
       identityHashCode(category),
       initialTimeStr, // 按实际时间文案失效:文案不变的旧帖跨分钟继续命中
+      customTitleColor,
       effStyle, // 值语义 ==:改样式设置即重排
     );
     final cached = _cache[identity];
@@ -650,9 +652,11 @@ class TopicCardLayout {
     }
 
     // ── 标题 / 私信主题行 ─────────────────────────────────────
-    final titleColor = isFullyRead
-        ? scheme.onSurfaceVariant.withValues(alpha: 0.75)
-        : scheme.onSurface;
+    final titleColor =
+        customTitleColor ??
+        (isFullyRead
+            ? scheme.onSurfaceVariant.withValues(alpha: 0.75)
+            : scheme.onSurface);
     final normalTitleWeight = isFullyRead ? FontWeight.w500 : FontWeight.w600;
     // 私信主题行:小一档、w400/500、0.9 透明
     final subjectColor = isFullyRead
