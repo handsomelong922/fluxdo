@@ -5,7 +5,7 @@ on:
     - cron: '41 1 * * *'
   workflow_dispatch:
   push:
-    branches: [main, fluxdo-regex-review]
+    branches: [main, fluxdo-regex-review, fluxdo-ui-review]
 
 permissions: {}
 concurrency:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   plan:
-    if: github.repository == 'handsomelong922/fluxdo' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fluxdo-regex-review')
+    if: github.repository == 'handsomelong922/fluxdo' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fluxdo-regex-review' || github.ref == 'refs/heads/fluxdo-ui-review')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -67,7 +67,7 @@ jobs:
               exit 0
             elif [[ "$result" != 0 ]]; then exit "$result"; fi
           fi
-          if [[ "$GITHUB_REF" = refs/heads/fluxdo-regex-review ]]; then
+          if [[ "$GITHUB_REF" = refs/heads/fluxdo-regex-review || "$GITHUB_REF" = refs/heads/fluxdo-ui-review ]]; then
             source="$GITHUB_SHA"
             echo 'preview=true' >> "$GITHUB_OUTPUT"
           else
@@ -210,7 +210,7 @@ jobs:
           flutter pub get --enforce-lockfile --no-example
           dart tool/project_prep.dart test
           mkdir -p assets/certs
-          flutter test test/modules/topic_regex test/utils/topic_keyword_filter_test.dart test/utils/load_more_coordinator_test.dart test/architecture
+          flutter test test/modules/topic_regex test/modules/personal_topic_ui test/utils/topic_keyword_filter_test.dart test/utils/load_more_coordinator_test.dart test/architecture
       - name: Build unsigned Release variant
         env:
           ABI: ${{ matrix.abi }}
@@ -329,17 +329,21 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: |
-            adb install signed/fluxdo-regex-x86_64.apk
-            adb logcat -c
-            pkg=com.github.lingyan000.fluxdo
-            component=$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')
-            test "${component%%/*}" = "$pkg"
-            adb shell am start -W -n "$component" | tee "$RUNNER_TEMP/startup"
-            grep -q 'Status: ok' "$RUNNER_TEMP/startup"
-            sleep 8
-            adb shell pidof "$pkg" | grep -Eq '[0-9]+'
-            if adb logcat -d -s AndroidRuntime:E | grep -F "Process: $pkg,"; then exit 1; fi
+          script: >-
+            bash -euo pipefail -c '
+            adb install -g signed/fluxdo-regex-x86_64.apk;
+            adb logcat -c;
+            pkg=com.github.lingyan000.fluxdo;
+            component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tail -n 1 | tr -d "\r");
+            test "${component%%/*}" = "$pkg";
+            adb shell am start -W -n "$component" | tee "$RUNNER_TEMP/startup";
+            grep -q "Status: ok" "$RUNNER_TEMP/startup";
+            sleep 8;
+            adb shell pidof "$pkg" | grep -Eq "[0-9]+";
+            adb shell dumpsys activity activities > "$RUNNER_TEMP/startup-activities";
+            grep -E "(mResumedActivity|topResumedActivity)" "$RUNNER_TEMP/startup-activities" | grep -F "$pkg/";
+            adb logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/startup-errors";
+            if grep -F "Process: $pkg," "$RUNNER_TEMP/startup-errors"; then exit 1; fi'
 
   publish:
     if: needs.plan.outputs.preview != 'true'
