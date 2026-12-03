@@ -331,7 +331,7 @@ jobs:
           disable-animations: true
           script: >-
             bash -euo pipefail -c '
-            adb install signed/fluxdo-regex-x86_64.apk;
+            adb install -g signed/fluxdo-regex-x86_64.apk;
             adb logcat -c;
             pkg=com.github.lingyan000.fluxdo;
             component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tail -n 1 | tr -d "\r");
@@ -340,6 +340,8 @@ jobs:
             grep -q "Status: ok" "$RUNNER_TEMP/startup";
             sleep 8;
             adb shell pidof "$pkg" | grep -Eq "[0-9]+";
+            adb shell dumpsys activity activities > "$RUNNER_TEMP/startup-activities";
+            grep -E "(mResumedActivity|topResumedActivity)" "$RUNNER_TEMP/startup-activities" | grep -F "$pkg/";
             adb logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/startup-errors";
             if grep -F "Process: $pkg," "$RUNNER_TEMP/startup-errors"; then exit 1; fi'
 
