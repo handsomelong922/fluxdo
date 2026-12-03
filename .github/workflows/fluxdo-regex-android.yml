@@ -185,7 +185,21 @@ jobs:
           targets: ${{ matrix.rust_target }}
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-37 build-tools;37.0.0 ndk;${{ needs.plan.outputs.ndk }}'
+          packages: ''
+      - name: Install the exact upstream Android toolchain
+        env:
+          NDK: ${{ needs.plan.outputs.ndk }}
+        run: |
+          set -euo pipefail
+          manager=$(command -v sdkmanager)
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]]; then
+            "$manager" --channel=3 --list > "$RUNNER_TEMP/sdk-list"
+            grep -E 'platforms;android-(37|Cinnamon)|build-tools;37' "$RUNNER_TEMP/sdk-list" || true
+            "$manager" --channel=3 "platforms;android-37"
+          fi
+          [[ -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]] || "$manager" --channel=3 "build-tools;37.0.0"
+          [[ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ]] || "$manager" --channel=3 "ndk;$NDK"
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
       - name: Install native tools
         run: |
           cargo install cargo-ndk --locked
