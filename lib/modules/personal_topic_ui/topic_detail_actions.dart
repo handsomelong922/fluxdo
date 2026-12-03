@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 无标题、无背景的操作区。按钮保留 48 dp 触控区，内容不压在按钮下。
 class TopicDetailActions extends StatelessWidget

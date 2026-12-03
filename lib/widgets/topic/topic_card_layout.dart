@@ -299,6 +299,7 @@ class TopicCardLayout {
           ? topic.posters.first.user?.animatedAvatarUrl
           : null,
       titleRightChips: const [],
+      customTitleColor: customTitleColor,
       style: effStyle,
     );
     layout._doLayout!(width);
@@ -503,6 +504,7 @@ class TopicCardLayout {
     required String? avatarUrlValue,
     String? animatedAvatarUrlValue,
     required List<(_ChipKind, String)> titleRightChips,
+    Color? customTitleColor,
     required TopicCardStyle style,
   }) {
     layoutBuildCount++;

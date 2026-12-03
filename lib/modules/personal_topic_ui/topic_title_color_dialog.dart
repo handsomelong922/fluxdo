@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:app_icons/app_icons.dart';
+import 'package:common_ui/common_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/s.dart';
 
@@ -80,7 +82,7 @@ class _TopicTitleColorDialogState extends State<TopicTitleColorDialog> {
                             _color = value;
                             _controller.text = _hex(value);
                           }),
-                          borderRadius: BorderRadius.circular(24),
+                          borderRadius: context.shapes.borderRadius(24),
                           child: Padding(
                             padding: const EdgeInsets.all(6),
                             child: Container(
@@ -93,7 +95,7 @@ class _TopicTitleColorDialogState extends State<TopicTitleColorDialog> {
                               ),
                               child: _color == value
                                   ? Icon(
-                                      Icons.check,
+                                      Symbols.check_rounded,
                                       color:
                                           Color(value).computeLuminance() > 0.5
                                           ? Colors.black
