@@ -189,7 +189,7 @@ jobs:
       - name: Install native tools
         run: |
           cargo install cargo-ndk --locked
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-3-dev libx11-dev libxi-dev
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Test source before compiling
         if: matrix.abi == 'arm64-v8a'
         run: |
@@ -236,7 +236,12 @@ jobs:
           cmp core/net_core/certs/ca.der android/app/src/main/res/raw/proxy_ca.der
           cmp core/net_core/certs/ca.crt assets/certs/proxy_ca.pem
           mkdir -p unsigned
-          cp build/app/outputs/flutter-apk/app-release.apk "unsigned/$ABI.apk"
+          candidates=()
+          for candidate in build/app/outputs/flutter-apk/app-release.apk build/app/outputs/apk/release/app-release-unsigned.apk; do
+            [[ ! -f "$candidate" ]] || candidates+=("$candidate")
+          done
+          test "${#candidates[@]}" -gt 0
+          cp "${candidates[0]}" "unsigned/$ABI.apk"
           if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "unsigned/$ABI.apk" >/dev/null 2>&1; then
             echo '::error::Compilation unexpectedly produced a signed APK; never pass it to the signer'; exit 1
           fi
