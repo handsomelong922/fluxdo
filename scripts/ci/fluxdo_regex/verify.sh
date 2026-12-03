@@ -3,7 +3,7 @@ set -euo pipefail
 apk=$1
 abi=$2
 code=$3
-sdk="$ANDROID_HOME/build-tools/37.0.0"
+sdk="$ANDROID_HOME/build-tools/36.0.0"
 cert=fdd77c8149847ac6117d11c7a35fe8641fde7b45009a59a2d4f8d698e133d259
 manifest=$("$sdk/aapt" dump badging "$apk")
 grep -Fq "package: name='com.github.lingyan000.fluxdo' versionCode='$code'" <<< "$manifest"

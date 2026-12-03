@@ -192,14 +192,14 @@ jobs:
         run: |
           set -euo pipefail
           manager=$(command -v sdkmanager)
-          if [[ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]]; then
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]]; then
             "$manager" --channel=3 --list > "$RUNNER_TEMP/sdk-list"
             grep -E 'platforms;android-(37|Cinnamon)|build-tools;37' "$RUNNER_TEMP/sdk-list" || true
-            "$manager" --channel=3 "platforms;android-37"
+            "$manager" --channel=3 "platforms;android-37.0"
           fi
-          [[ -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]] || "$manager" --channel=3 "build-tools;37.0.0"
+          [[ -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]] || "$manager" --channel=3 "build-tools;36.0.0"
           [[ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ]] || "$manager" --channel=3 "ndk;$NDK"
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
       - name: Install native tools
         run: |
           cargo install cargo-ndk --locked
@@ -256,7 +256,7 @@ jobs:
           done
           test "${#candidates[@]}" -gt 0
           cp "${candidates[0]}" "unsigned/$ABI.apk"
-          if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "unsigned/$ABI.apk" >/dev/null 2>&1; then
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "unsigned/$ABI.apk" >/dev/null 2>&1; then
             echo '::error::Compilation unexpectedly produced a signed APK; never pass it to the signer'; exit 1
           fi
       - uses: actions/upload-artifact@v4
@@ -283,7 +283,7 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'build-tools;37.0.0'
+          packages: 'build-tools;36.0.0'
       - uses: actions/download-artifact@v4
         with:
           pattern: unsigned-*

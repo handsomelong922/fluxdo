@@ -49,7 +49,7 @@ keytool -exportcert -keystore "$tmp/signing.jks" -alias "$KEY_ALIAS" \
   { echo '::error::Signing keystore, alias or store password could not be used'; exit 1; }
 test "$(sha256sum "$tmp/cert.der" | cut -d' ' -f1)" = "$cert" ||
   { echo '::error::The signing secret does not match the historical personal APK'; exit 1; }
-bt="$ANDROID_HOME/build-tools/37.0.0"
+bt="$ANDROID_HOME/build-tools/36.0.0"
 for abi in arm64-v8a x86_64; do
   "$bt/zipalign" -P 16 -f 4 "unsigned/$abi.apk" "$tmp/$abi.apk"
   "$bt/apksigner" sign --ks "$tmp/signing.jks" --ks-key-alias "$KEY_ALIAS" \
