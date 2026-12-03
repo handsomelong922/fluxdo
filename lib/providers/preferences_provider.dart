@@ -1,5 +1,6 @@
 import '../constants/composer_tool_defaults.dart';
 
+import 'dart:convert';
 import 'dart:io';
 
 import '../modules/mini_apps/mini_app_engine.dart';
@@ -154,6 +155,11 @@ class AppPreferences {
 
   /// 话题关键词过滤：是否启用完整词匹配（仅影响英文/数字等 word-char 关键词）
   final bool topicFilterWholeWord;
+
+  final ({bool enabled, String pattern}) topicRegex;
+  String get activeTopicRegex => topicRegex.enabled ? topicRegex.pattern : '';
+  List<String> get activeFilterKeywords =>
+      topicRegex.enabled ? const [] : normalizedFilterKeywords;
 
   /// 本地内容屏蔽用户名列表。只影响本客户端的展示，不会同步到 Discourse。
   final List<String> blockedUsernames;
@@ -366,6 +372,7 @@ class AppPreferences {
     required this.clipboardTopicLinkDetection,
     required this.topicFilterKeywords,
     this.topicFilterWholeWord = false,
+    this.topicRegex = (enabled: false, pattern: ''),
     this.blockedUsernames = const [],
     this.showFilterHint = true,
     required this.crashlytics,
@@ -439,6 +446,7 @@ class AppPreferences {
     bool? clipboardTopicLinkDetection,
     List<String>? topicFilterKeywords,
     bool? topicFilterWholeWord,
+    ({bool enabled, String pattern})? topicRegex,
     List<String>? blockedUsernames,
     bool? showFilterHint,
     bool? crashlytics,
@@ -513,6 +521,7 @@ class AppPreferences {
           clipboardTopicLinkDetection ?? this.clipboardTopicLinkDetection,
       topicFilterKeywords: topicFilterKeywords ?? this.topicFilterKeywords,
       topicFilterWholeWord: topicFilterWholeWord ?? this.topicFilterWholeWord,
+      topicRegex: topicRegex ?? this.topicRegex,
       blockedUsernames: blockedUsernames ?? this.blockedUsernames,
       showFilterHint: showFilterHint ?? this.showFilterHint,
       crashlytics: crashlytics ?? this.crashlytics,
@@ -613,6 +622,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
       'pref_clipboard_topic_link_detection';
   static const String _topicFilterKeywordsKey = 'pref_topic_filter_keywords';
   static const String _topicFilterWholeWordKey = 'pref_topic_filter_whole_word';
+  static const String _topicRegexKey = 'pref_topic_filter_regex_v1';
   static const String _blockedUsernamesKey = 'pref_blocked_usernames';
   static const String _showFilterHintKey = 'pref_show_filter_hint';
   static const String _crashlyticsKey = 'pref_crashlytics';
@@ -715,6 +725,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
               _prefs.getStringList(_topicFilterKeywordsKey) ?? const [],
           topicFilterWholeWord:
               _prefs.getBool(_topicFilterWholeWordKey) ?? false,
+          topicRegex: readTopicRegex(_prefs.getString(_topicRegexKey)),
           blockedUsernames:
               _prefs.getStringList(_blockedUsernamesKey) ?? const [],
           showFilterHint: _prefs.getBool(_showFilterHintKey) ?? true,
@@ -921,6 +932,33 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     if (state.topicFilterWholeWord == enabled) return;
     state = state.copyWith(topicFilterWholeWord: enabled);
     await _prefs.setBool(_topicFilterWholeWordKey, enabled);
+  }
+
+  static ({bool enabled, String pattern}) readTopicRegex(String? stored) {
+    if (stored != null) {
+      try {
+        final value = jsonDecode(stored);
+        if (value case {
+          'enabled': final bool enabled,
+          'pattern': final String pattern,
+        }) {
+          return (enabled: enabled, pattern: pattern);
+        }
+      } on FormatException {
+        // An old or damaged preference must not prevent the app from starting.
+      }
+    }
+    return (enabled: false, pattern: '');
+  }
+
+  Future<bool> setTopicRegex(({bool enabled, String pattern}) value) async {
+    if (state.topicRegex == value) return true;
+    final ok = await _prefs.setString(
+      _topicRegexKey,
+      jsonEncode({'enabled': value.enabled, 'pattern': value.pattern}),
+    );
+    if (ok) state = state.copyWith(topicRegex: value);
+    return ok;
   }
 
   Future<void> setBlockedUsernames(List<String> usernames) async {

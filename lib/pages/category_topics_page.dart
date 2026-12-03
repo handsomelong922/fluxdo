@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:common_ui/common_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:app_icons/app_icons.dart';
@@ -12,6 +14,7 @@ import '../providers/preferences_provider.dart';
 import '../utils/load_more_coordinator.dart';
 import '../utils/pagination_helper.dart';
 import '../utils/topic_keyword_filter.dart';
+import '../modules/topic_regex/topic_regex_results.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/topic/topic_list_skeleton.dart';
 import '../widgets/topic/keyword_filter_hint_bar.dart';
@@ -71,6 +74,7 @@ class _CategoryTopicsPageState extends ConsumerState<CategoryTopicsPage>
   List<String> _lastAutoLoadKeywords = const [];
   Set<String> _lastAutoLoadBlockedUsernames = const <String>{};
   bool? _lastAutoLoadWholeWord;
+  String? _lastAutoLoadRegex;
 
   TopicListUpdateQuery get _topicUpdatesQuery => TopicListUpdateQuery(
     filter: _currentFilter,
@@ -166,27 +170,44 @@ class _CategoryTopicsPageState extends ConsumerState<CategoryTopicsPage>
   /// 触发 loadMore；若关键词命中率高、可见增量不足，自动续加载至多 3 次。
   Future<void> _loadMoreWithAutoContinue() async {
     final prefs = ref.read(preferencesProvider);
-    final keywords = prefs.normalizedFilterKeywords;
+    final keywords = prefs.activeFilterKeywords;
+    final regex = prefs.activeTopicRegex;
     final wholeWord = prefs.topicFilterWholeWord;
     final blockedUsernames = prefs.normalizedBlockedUsernames;
 
-    int visibleItemCount() {
-      final (visible, _, _) = TopicKeywordFilter.apply(
-        _topics,
-        normalizedKeywords: keywords,
-        wholeWord: wholeWord,
-        blockedUsernames: blockedUsernames,
-      );
-      return visible.length;
+    FutureOr<int> visibleItemCount() {
+      int count(List<Topic> topics, bool Function(String)? regexMatches) {
+        final (visible, _, _) = TopicKeywordFilter.apply(
+          topics,
+          normalizedKeywords: keywords,
+          wholeWord: wholeWord,
+          blockedUsernames: blockedUsernames,
+          regexMatches: regexMatches,
+        );
+        return visible.length;
+      }
+
+      final snapshot = _topics;
+      return regex.isEmpty
+          ? count(snapshot, null)
+          : resolveTopicRegex(
+              ref,
+              regex,
+              snapshot,
+            ).then((matches) => count(snapshot, matches));
     }
 
     await _loadMoreCoordinator.loadTopicPage(
       loadMore: _loadMore,
       hasMore: () => _hasMore,
-      isActive: () => mounted,
+      isActive: () =>
+          mounted && ref.read(preferencesProvider).activeTopicRegex == regex,
       itemCount: () => _topics.length,
       visibleItemCount: visibleItemCount,
-      hasKeywordFilter: keywords.isNotEmpty || blockedUsernames.isNotEmpty,
+      hasKeywordFilter:
+          regex.isNotEmpty ||
+          keywords.isNotEmpty ||
+          blockedUsernames.isNotEmpty,
     );
   }
 
@@ -431,15 +452,18 @@ class _CategoryTopicsPageState extends ConsumerState<CategoryTopicsPage>
   void _syncAutoLoadFilter(
     List<String> keywords,
     bool wholeWord,
+    String regex,
     Set<String> blockedUsernames,
   ) {
     if (listEquals(_lastAutoLoadKeywords, keywords) &&
         _lastAutoLoadWholeWord == wholeWord &&
+        _lastAutoLoadRegex == regex &&
         setEquals(_lastAutoLoadBlockedUsernames, blockedUsernames)) {
       return;
     }
     _lastAutoLoadKeywords = List.unmodifiable(keywords);
     _lastAutoLoadWholeWord = wholeWord;
+    _lastAutoLoadRegex = regex;
     _lastAutoLoadBlockedUsernames = Set.unmodifiable(blockedUsernames);
     _loadMoreCoordinator.resetCooldown();
   }
@@ -647,7 +671,10 @@ class _CategoryTopicsPageState extends ConsumerState<CategoryTopicsPage>
     }
 
     final keywords = ref.watch(
-      preferencesProvider.select((p) => p.normalizedFilterKeywords),
+      preferencesProvider.select((p) => p.activeFilterKeywords),
+    );
+    final regex = ref.watch(
+      preferencesProvider.select((p) => p.activeTopicRegex),
     );
     final wholeWord = ref.watch(
       preferencesProvider.select((p) => p.topicFilterWholeWord),
@@ -660,12 +687,13 @@ class _CategoryTopicsPageState extends ConsumerState<CategoryTopicsPage>
     );
     // 话题卡自定义样式:改设置触发 rebuild(自绘排版直读全局快照)
     ref.watch(preferencesProvider.select((p) => p.topicCardStyle));
-    _syncAutoLoadFilter(keywords, wholeWord, blockedUsernames);
+    _syncAutoLoadFilter(keywords, wholeWord, regex, blockedUsernames);
     final (visible, hidden, hiddenByBlocked) = TopicKeywordFilter.apply(
       _topics,
       normalizedKeywords: keywords,
       wholeWord: wholeWord,
       blockedUsernames: blockedUsernames,
+      regexMatches: watchTopicRegex(ref, regex, _topics),
     );
     final hintOffset = (showFilterHint && hidden > 0) ? 1 : 0;
 

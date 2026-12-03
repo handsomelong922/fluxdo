@@ -48,6 +48,31 @@
   "preferences_clipboardTopicLinkDetectionDesc": "Check for Linux.do topic links in the clipboard when returning to the app and ask before opening",
   "preferences_clipboardTopicLink_detected": "Topic link found in clipboard",
   "preferences_clipboardTopicLink_open": "Open",
+  "preferences_topicLiteralMode": "Keywords",
+  "preferences_topicRegexMode": "Regular expression",
+  "preferences_topicRegexHelp": "Titles only. Case-insensitive; paste the expression as-is.",
+  "preferences_topicRegexCopy": "Copy rule",
+  "preferences_topicRegexRestore": "Restore saved rule",
+  "preferences_topicRegexSample": "Sample title",
+  "preferences_topicRegexTest": "Test rule",
+  "preferences_topicRegexSyntax": "Invalid expression: {detail}",
+  "preferences_topicRegexUnavailable": "Could not use the rule. Check the expression, or switch to Keywords.",
+  "preferences_topicRegexNoMatch": "No match. This rule will not hide the title.",
+  "preferences_topicRegexMatch": "Will hide. Matched: «{text}»",
+  "@preferences_topicRegexSyntax": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "@preferences_topicRegexMatch": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "preferences_topicFilterKeywords": "Title keyword filter",
   "preferences_topicFilterKeywordsDesc": "Filter topics whose title contains the configured keywords. Press Enter to add each keyword",
   "preferences_topicFilterKeywordsEmpty": "No keywords set",

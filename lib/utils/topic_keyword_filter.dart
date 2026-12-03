@@ -23,9 +23,12 @@ class TopicKeywordFilter {
     List<Topic> topics, {
     required List<String> normalizedKeywords,
     required bool wholeWord,
+    bool Function(String)? regexMatches,
     Set<String> blockedUsernames = const <String>{},
   }) {
-    if ((normalizedKeywords.isEmpty && blockedUsernames.isEmpty) ||
+    if ((regexMatches == null &&
+            normalizedKeywords.isEmpty &&
+            blockedUsernames.isEmpty) ||
         topics.isEmpty) {
       return (topics, 0, 0);
     }
@@ -49,7 +52,8 @@ class TopicKeywordFilter {
       if (BlockedUserFilter.isBlockedTopic(topic, blockedUsernames)) {
         hidden++;
         hiddenByBlocked++;
-      } else if (_matches(topic.title, substrings, regexes)) {
+      } else if (regexMatches?.call(topic.title) ??
+          _matches(topic.title, substrings, regexes)) {
         hidden++;
       } else {
         visible.add(topic);

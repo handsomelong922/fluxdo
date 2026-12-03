@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'topic_keyword_filter.dart';
 
 typedef LoadMoreAction = Future<void> Function();
 typedef BoolReader = bool Function();
-typedef CountReader = int Function();
+typedef CountReader = FutureOr<int> Function();
 typedef AutoLoadMoreDecider = bool Function(LoadMoreAttempt attempt);
 typedef CooldownDecider = bool Function(LoadMoreAttempt attempt);
 
@@ -65,10 +67,18 @@ class LoadMoreCoordinator {
     _isRunning = true;
     try {
       if (shouldAutoLoadMore == null) {
-        final before = progressCount?.call();
+        final beforeResult = progressCount?.call();
+        final before = beforeResult is Future<int>
+            ? await beforeResult
+            : beforeResult;
+        if (!isActive()) return;
         await loadMore();
         if (!isActive()) return;
-        final after = progressCount?.call();
+        final afterResult = progressCount?.call();
+        final after = afterResult is Future<int>
+            ? await afterResult
+            : afterResult;
+        if (!isActive()) return;
         if (before != null && after != null) {
           final attempt = LoadMoreAttempt(
             before: before,
@@ -94,10 +104,18 @@ class LoadMoreCoordinator {
 
       var attempts = 0;
       while (true) {
-        final before = count();
+        final beforeResult = count();
+        final before = beforeResult is Future<int>
+            ? await beforeResult
+            : beforeResult;
+        if (!isActive()) return;
         await loadMore();
         if (!isActive()) return;
-        final after = count();
+        final afterResult = count();
+        final after = afterResult is Future<int>
+            ? await afterResult
+            : afterResult;
+        if (!isActive()) return;
         final attempt = LoadMoreAttempt(
           before: before,
           after: after,

@@ -49,6 +49,7 @@ import '../utils/load_more_coordinator.dart';
 import '../utils/async_presentation_cache.dart';
 import '../utils/motion_springs.dart';
 import '../utils/topic_keyword_filter.dart';
+import '../modules/topic_regex/topic_regex_results.dart';
 import '../utils/pinned_topics.dart';
 import '../utils/frame_jank_monitor.dart';
 import '../utils/responsive.dart';
@@ -2639,6 +2640,7 @@ class _TopicListState extends ConsumerState<_TopicList>
   List<String> _lastAutoLoadKeywords = const [];
   Set<String> _lastAutoLoadBlockedUsernames = const <String>{};
   bool? _lastAutoLoadWholeWord;
+  String? _lastAutoLoadRegex;
 
   @override
   bool get wantKeepAlive => true;
@@ -2838,7 +2840,8 @@ class _TopicListState extends ConsumerState<_TopicList>
     final notifier = ref.read(topicListProvider(providerKey).notifier);
 
     final prefs = ref.read(preferencesProvider);
-    final keywords = prefs.normalizedFilterKeywords;
+    final keywords = prefs.activeFilterKeywords;
+    final regex = prefs.activeTopicRegex;
     final wholeWord = prefs.topicFilterWholeWord;
     final blockedUsernames = prefs.normalizedBlockedUsernames;
 
@@ -2846,40 +2849,59 @@ class _TopicListState extends ConsumerState<_TopicList>
       return ref.read(topicListProvider(providerKey)).value?.length ?? 0;
     }
 
-    int visibleItemCount() {
+    FutureOr<int> visibleItemCount() {
       final raw =
           ref.read(topicListProvider(providerKey)).value ?? const <Topic>[];
-      final (visible, _, _) = TopicKeywordFilter.apply(
-        raw,
-        normalizedKeywords: keywords,
-        wholeWord: wholeWord,
-        blockedUsernames: blockedUsernames,
-      );
-      return visible.length;
+      int count(List<Topic> topics, bool Function(String)? regexMatches) {
+        final (visible, _, _) = TopicKeywordFilter.apply(
+          topics,
+          normalizedKeywords: keywords,
+          wholeWord: wholeWord,
+          blockedUsernames: blockedUsernames,
+          regexMatches: regexMatches,
+        );
+        return visible.length;
+      }
+
+      final snapshot = raw;
+      return regex.isEmpty
+          ? count(snapshot, null)
+          : resolveTopicRegex(
+              ref,
+              regex,
+              snapshot,
+            ).then((matches) => count(snapshot, matches));
     }
 
     await _loadMoreCoordinator.loadTopicPage(
       loadMore: notifier.loadMore,
       hasMore: () => notifier.hasMore,
-      isActive: () => mounted,
+      isActive: () =>
+          mounted && ref.read(preferencesProvider).activeTopicRegex == regex,
       itemCount: itemCount,
       visibleItemCount: visibleItemCount,
-      hasKeywordFilter: keywords.isNotEmpty || blockedUsernames.isNotEmpty,
+      hasKeywordFilter:
+          regex.isNotEmpty ||
+          keywords.isNotEmpty ||
+          blockedUsernames.isNotEmpty,
     );
   }
 
   void _syncAutoLoadFilter(
     List<String> keywords,
     bool wholeWord,
+    String regex,
     Set<String> blockedUsernames,
   ) {
     if (listEquals(_lastAutoLoadKeywords, keywords) &&
         _lastAutoLoadWholeWord == wholeWord &&
+        _lastAutoLoadRegex == regex &&
         setEquals(_lastAutoLoadBlockedUsernames, blockedUsernames)) {
       return;
     }
     _lastAutoLoadKeywords = List.unmodifiable(keywords);
     _lastAutoLoadWholeWord = wholeWord;
+    _lastAutoLoadRegex = regex;
     _lastAutoLoadBlockedUsernames = Set.unmodifiable(blockedUsernames);
     _loadMoreCoordinator.resetCooldown();
   }
@@ -3017,7 +3039,10 @@ class _TopicListState extends ConsumerState<_TopicList>
     }
 
     final keywords = ref.watch(
-      preferencesProvider.select((p) => p.normalizedFilterKeywords),
+      preferencesProvider.select((p) => p.activeFilterKeywords),
+    );
+    final regex = ref.watch(
+      preferencesProvider.select((p) => p.activeTopicRegex),
     );
     final wholeWord = ref.watch(
       preferencesProvider.select((p) => p.topicFilterWholeWord),
@@ -3035,6 +3060,7 @@ class _TopicListState extends ConsumerState<_TopicList>
       contentIdentity,
       keywords.join('\u0000'),
       wholeWord,
+      regex,
       (blockedUsernames.toList()..sort()).join('\u0000'),
     );
     final presentation = holdDuringRouteMotion((
@@ -3046,15 +3072,20 @@ class _TopicListState extends ConsumerState<_TopicList>
     final showFilterHint = ref.watch(
       preferencesProvider.select((p) => p.showFilterHint),
     );
-    _syncAutoLoadFilter(keywords, wholeWord, blockedUsernames);
+    _syncAutoLoadFilter(keywords, wholeWord, regex, blockedUsernames);
     var hiddenCount = 0;
     var hiddenByBlocked = 0;
+    final snapshot = topicsAsync.value;
+    final regexMatches = snapshot == null
+        ? null
+        : watchTopicRegex(ref, regex, snapshot);
     final visibleTopicsAsync = topicsAsync.whenData((topics) {
       final (visible, hidden, byBlocked) = TopicKeywordFilter.apply(
         topics,
         normalizedKeywords: keywords,
         wholeWord: wholeWord,
         blockedUsernames: blockedUsernames,
+        regexMatches: regexMatches,
       );
       hiddenCount = hidden;
       hiddenByBlocked = byBlocked;

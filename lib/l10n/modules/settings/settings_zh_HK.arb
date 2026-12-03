@@ -48,6 +48,31 @@
   "preferences_clipboardTopicLinkDetectionDesc": "回到應用時檢測剪貼板中的 Linux.do 話題鏈接，並在底部詢問是否打開",
   "preferences_clipboardTopicLink_detected": "檢測到剪貼板中的話題鏈接",
   "preferences_clipboardTopicLink_open": "打開",
+  "preferences_topicLiteralMode": "一般關鍵字",
+  "preferences_topicRegexMode": "正則表達式",
+  "preferences_topicRegexHelp": "只檢查標題，不區分大小寫；直接貼上完整表達式。",
+  "preferences_topicRegexCopy": "複製規則",
+  "preferences_topicRegexRestore": "還原已儲存規則",
+  "preferences_topicRegexSample": "測試標題",
+  "preferences_topicRegexTest": "測試規則",
+  "preferences_topicRegexSyntax": "正則表達式無效：{detail}",
+  "preferences_topicRegexUnavailable": "無法使用此規則。請檢查表達式，或切回一般關鍵字。",
+  "preferences_topicRegexNoMatch": "未有命中。這條規則不會隱藏此標題。",
+  "preferences_topicRegexMatch": "將隱藏。命中：「{text}」",
+  "@preferences_topicRegexSyntax": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "@preferences_topicRegexMatch": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "preferences_topicFilterKeywords": "標題關鍵詞過濾",
   "preferences_topicFilterKeywordsDesc": "過濾標題包含指定關鍵詞的話題，輸入後按 Enter 新增",
   "preferences_topicFilterKeywordsEmpty": "未設定關鍵詞",

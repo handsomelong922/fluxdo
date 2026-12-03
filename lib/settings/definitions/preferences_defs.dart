@@ -11,6 +11,7 @@ import '../../l10n/s.dart';
 import '../../models/ocr_engine_preference.dart';
 import '../../models/translation_engine.dart';
 import '../../modules/mini_apps/mini_app_engine_picker.dart';
+import '../../modules/topic_regex/topic_regex_editor.dart';
 import '../../providers/ai_post_review_provider.dart';
 import '../../providers/ai_translation_provider.dart';
 import '../../providers/preferences_provider.dart';
@@ -106,10 +107,10 @@ List<SettingsGroup> buildPreferencesGroups(BuildContext context) {
           icon: Symbols.filter_alt_off_rounded,
           wrapSubtitle: true,
           getDynamicSubtitle: (ref) {
-            final count = ref
-                .watch(preferencesProvider)
-                .topicFilterKeywords
-                .length;
+            final prefs = ref.watch(preferencesProvider);
+            if (prefs.topicRegex.enabled)
+              return l10n.preferences_topicRegexMode;
+            final count = prefs.topicFilterKeywords.length;
             if (count == 0) return null;
             return l10n.preferences_topicFilterKeywordsCount(count);
           },
@@ -748,7 +749,11 @@ Future<void> _showAiTranslationModelSheet(
       );
 }
 
-typedef _TopicFilterDialogResult = ({List<String> keywords, bool wholeWord});
+typedef _TopicFilterDialogResult = ({
+  List<String> keywords,
+  bool wholeWord,
+  ({bool enabled, String pattern}) regex,
+});
 
 /// 打开「标题关键词过滤」编辑弹窗（公共入口，hint bar 与设置项均复用）。
 Future<void> showTopicFilterKeywordsDialog(
@@ -761,10 +766,16 @@ Future<void> showTopicFilterKeywordsDialog(
     builder: (dialogContext) => _TopicFilterKeywordsDialog(
       initialKeywords: prefs.topicFilterKeywords,
       initialWholeWord: prefs.topicFilterWholeWord,
+      initialRegex: prefs.topicRegex,
     ),
   );
   if (result == null || !context.mounted) return;
   final notifier = ref.read(preferencesProvider.notifier);
+  if (!await notifier.setTopicRegex(result.regex)) {
+    if (context.mounted)
+      ToastService.showError(context.l10n.preferences_topicRegexUnavailable);
+    return;
+  }
   await notifier.setTopicFilterKeywords(result.keywords);
   await notifier.setTopicFilterWholeWord(result.wholeWord);
 }
@@ -772,10 +783,12 @@ Future<void> showTopicFilterKeywordsDialog(
 class _TopicFilterKeywordsDialog extends StatefulWidget {
   final List<String> initialKeywords;
   final bool initialWholeWord;
+  final ({bool enabled, String pattern}) initialRegex;
 
   const _TopicFilterKeywordsDialog({
     required this.initialKeywords,
     required this.initialWholeWord,
+    required this.initialRegex,
   });
 
   @override
@@ -788,18 +801,24 @@ class _TopicFilterKeywordsDialogState
   late final TextEditingController _controller;
   late bool _wholeWord;
   late final List<String> _keywords;
+  late final TopicRegexDraft _regex;
+  late bool _useRegex;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: '');
     _wholeWord = widget.initialWholeWord;
+    _regex = TopicRegexDraft(widget.initialRegex.pattern);
+    _useRegex = widget.initialRegex.enabled;
     _keywords = List<String>.from(widget.initialKeywords);
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _regex.dispose();
     super.dispose();
   }
 
@@ -816,40 +835,61 @@ class _TopicFilterKeywordsDialogState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                icon: const Icon(Symbols.clear_all_rounded, size: 18),
-                label: Text(l10n.common_clear),
-                onPressed: () => setState(() {
-                  _keywords.clear();
-                  _controller.clear();
-                }),
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  label: Text(l10n.preferences_topicLiteralMode),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text(l10n.preferences_topicRegexMode),
+                ),
+              ],
+              selected: {_useRegex},
+              onSelectionChanged: _saving
+                  ? null
+                  : (values) => setState(() => _useRegex = values.single),
+            ),
+            const SizedBox(height: 12),
+            if (_useRegex)
+              TopicRegexEditor(draft: _regex)
+            else ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Symbols.clear_all_rounded, size: 18),
+                  label: Text(l10n.common_clear),
+                  onPressed: () => setState(() {
+                    _keywords.clear();
+                    _controller.clear();
+                  }),
+                ),
               ),
-            ),
-            _EntryChipsEditor(
-              controller: _controller,
-              entries: _keywords,
-              hintText: l10n.preferences_topicFilterKeywordsHint,
-              helperText: l10n.preferences_topicFilterKeywordsHelper,
-              normalizeEntry: (value) => value.trim(),
-              isDuplicate: (existing, candidate) => existing == candidate,
-              onEntriesChanged: (entries) {
-                setState(() {
-                  _keywords
-                    ..clear()
-                    ..addAll(entries);
-                });
-              },
-            ),
-            const SizedBox(height: 8),
-            M3eSwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.preferences_topicFilterWholeWord),
-              subtitle: Text(l10n.preferences_topicFilterWholeWordDesc),
-              value: _wholeWord,
-              onChanged: (v) => setState(() => _wholeWord = v),
-            ),
+              _EntryChipsEditor(
+                controller: _controller,
+                entries: _keywords,
+                hintText: l10n.preferences_topicFilterKeywordsHint,
+                helperText: l10n.preferences_topicFilterKeywordsHelper,
+                normalizeEntry: (value) => value.trim(),
+                isDuplicate: (existing, candidate) => existing == candidate,
+                onEntriesChanged: (entries) {
+                  setState(() {
+                    _keywords
+                      ..clear()
+                      ..addAll(entries);
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              M3eSwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.preferences_topicFilterWholeWord),
+                subtitle: Text(l10n.preferences_topicFilterWholeWordDesc),
+                value: _wholeWord,
+                onChanged: (v) => setState(() => _wholeWord = v),
+              ),
+            ],
           ],
         ),
       ),
@@ -859,15 +899,32 @@ class _TopicFilterKeywordsDialogState
           child: Text(l10n.common_cancel),
         ),
         FilledButton(
-          onPressed: () {
-            final keywords = _appendTokenEntries(
-              _keywords,
-              _controller.text,
-              normalizeEntry: (value) => value.trim(),
-              isDuplicate: (existing, candidate) => existing == candidate,
-            );
-            Navigator.pop(context, (keywords: keywords, wholeWord: _wholeWord));
-          },
+          onPressed: _saving
+              ? null
+              : () async {
+                  if (_regex.busy) return;
+                  setState(() => _saving = true);
+                  if (!await _regex.check(preview: false)) {
+                    if (mounted)
+                      setState(() {
+                        _saving = false;
+                        if (_regex.error != null) _useRegex = true;
+                      });
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  final keywords = _appendTokenEntries(
+                    _keywords,
+                    _controller.text,
+                    normalizeEntry: (value) => value.trim(),
+                    isDuplicate: (existing, candidate) => existing == candidate,
+                  );
+                  Navigator.pop(context, (
+                    keywords: keywords,
+                    wholeWord: _wholeWord,
+                    regex: (enabled: _useRegex, pattern: _regex.pattern.text),
+                  ));
+                },
           child: Text(l10n.common_confirm),
         ),
       ],

@@ -65,6 +65,31 @@
   "preferences_clipboardTopicLinkDetectionDesc": "回到应用时检测剪贴板中的 Linux.do 话题链接，并在底部询问是否打开",
   "preferences_clipboardTopicLink_detected": "检测到剪贴板中的话题链接",
   "preferences_clipboardTopicLink_open": "打开",
+  "preferences_topicLiteralMode": "普通关键词",
+  "preferences_topicRegexMode": "正则表达式",
+  "preferences_topicRegexHelp": "只检查标题，不区分大小写；整条表达式直接粘贴。",
+  "preferences_topicRegexCopy": "复制规则",
+  "preferences_topicRegexRestore": "恢复已保存规则",
+  "preferences_topicRegexSample": "测试标题",
+  "preferences_topicRegexTest": "测试规则",
+  "preferences_topicRegexSyntax": "正则无效：{detail}",
+  "preferences_topicRegexUnavailable": "无法使用这条规则。请检查表达式，或切回普通关键词。",
+  "preferences_topicRegexNoMatch": "未命中。本规则不会隐藏该标题。",
+  "preferences_topicRegexMatch": "会隐藏。命中：「{text}」",
+  "@preferences_topicRegexSyntax": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "@preferences_topicRegexMatch": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "preferences_topicFilterKeywords": "标题关键词过滤",
   "preferences_topicFilterKeywordsDesc": "过滤标题包含指定关键词的话题，输入后按回车添加",
   "preferences_topicFilterKeywordsEmpty": "未设置关键词",
