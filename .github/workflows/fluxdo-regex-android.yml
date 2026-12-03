@@ -207,7 +207,7 @@ jobs:
       - name: Test source before compiling
         if: matrix.abi == 'arm64-v8a'
         run: |
-          flutter pub get --enforce-lockfile
+          flutter pub get --enforce-lockfile --no-example
           dart tool/project_prep.dart test
           mkdir -p assets/certs
           flutter test test/modules/topic_regex test/utils/topic_keyword_filter_test.dart test/utils/load_more_coordinator_test.dart test/architecture
@@ -244,7 +244,7 @@ jobs:
             graph.allTasks.findAll { it.name.startsWith('uploadCrashlytics') }.each { it.enabled = false }
           }
           GRADLE
-          flutter pub get --enforce-lockfile
+          flutter pub get --enforce-lockfile --no-example
           dart tool/flutterw.dart build apk --release --target-platform "$TARGET" \
             --build-name "$VERSION_NAME" --build-number "$VERSION_CODE" --split-debug-info=build/symbols
           cmp core/net_core/certs/ca.der android/app/src/main/res/raw/proxy_ca.der
