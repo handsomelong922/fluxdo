@@ -28,10 +28,16 @@ else
     printf 'FluxDO Android %s (arm64-v8a)\n\n' "$VERSION_NAME"
     printf 'Android versionCode: %s\nUpstream main: %s\nFork source: %s\nBuild time (UTC): %s\n\n' \
       "$VERSION_CODE" "$UPSTREAM" "$SOURCE" "$(date -u +'%Y-%m-%d %H:%M:%S')"
-    printf 'Changes: case-insensitive Dart RegExp title filtering, verbatim saved expressions and a title preview; legacy keyword mode preserved.\n'
-    printf 'Android startup smoke: x86_64 companion build; this ARM64 APK was signature and contents checked.\n'
-    changes=$(git log --no-merges --format='- %s' -n 12 "$BASE..$UPSTREAM")
-    if [[ -n "$changes" ]]; then printf '\nUpstream changes (commit subjects):\n%s\n' "$changes"; fi
+    printf '### 相比原版：截至本版的全部定制\n\n'
+    test -s scripts/ci/fluxdo_regex/fork-features.md
+    cat scripts/ci/fluxdo_regex/fork-features.md
+    printf '\n### 本版变更\n\n'
+    changes=$(git log --no-merges --format='- %s' -n 3 "$BASE..$UPSTREAM")
+    if [[ -n "$changes" ]]; then
+      printf '%s\n' "$changes"
+    elif [[ "$SOURCE" != "$BASE" ]]; then
+      git show -s --format='- %s' "$SOURCE"
+    fi
   } > "$RUNNER_TEMP/notes"
   gh release create "$TAG" --verify-tag --draft --title "FluxDO Regex $VERSION_NAME ($VERSION_CODE)" --notes-file "$RUNNER_TEMP/notes"
   status=true

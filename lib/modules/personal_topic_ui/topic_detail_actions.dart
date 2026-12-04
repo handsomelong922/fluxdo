@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 无标题、无背景的操作区。按钮保留 48 dp 触控区，内容不压在按钮下。
+/// 无标题、无背景的操作区。按钮保留 48 dp 触控区。
 class TopicDetailActions extends StatelessWidget
     implements PreferredSizeWidget {
   const TopicDetailActions({
@@ -33,4 +33,51 @@ class TopicDetailActions extends StatelessWidget
       ),
     ),
   );
+}
+
+class TopicReadingChrome extends StatelessWidget {
+  const TopicReadingChrome({
+    super.key,
+    required this.actions,
+    required this.child,
+    this.enabled = true,
+  });
+
+  final Widget actions;
+  final Widget child;
+  final bool enabled;
+
+  /// 只给列表首项留空间。这段空间会随正文滚走，不裁切正文。
+  static Widget leadingSpace(BuildContext context) {
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<_TopicReadingScope>();
+    return SizedBox(
+      height: scope?.enabled == true ? TopicDetailActions.height : 0,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: enabled,
+    left: false,
+    right: false,
+    bottom: false,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        _TopicReadingScope(enabled: enabled, child: child),
+        if (enabled) Positioned(top: 0, left: 0, right: 0, child: actions),
+      ],
+    ),
+  );
+}
+
+class _TopicReadingScope extends InheritedWidget {
+  const _TopicReadingScope({required this.enabled, required super.child});
+
+  final bool enabled;
+
+  @override
+  bool updateShouldNotify(_TopicReadingScope oldWidget) =>
+      enabled != oldWidget.enabled;
 }

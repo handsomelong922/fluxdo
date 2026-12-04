@@ -303,6 +303,8 @@
   "topicCardStyle_avatarLayoutInlineDesc": "頭像與作者、分類等資訊同處卡片底部",
   "topicCardStyle_avatarLayoutColumn": "獨佔一列",
   "topicCardStyle_avatarLayoutColumnDesc": "頭像位於卡片左側,標題與資訊在右側",
+  "topicCardStyle_hideHomeAvatar": "關閉首頁帖文頭像",
+  "topicCardStyle_hideHomeAvatarDesc": "僅隱藏首頁帖文卡片的頭像，分類、標籤及其他資訊向左補位。",
   "topicCardStyle_animatedAvatar": "動態頭像",
   "topicCardStyle_animatedAvatarDesc": "關閉後話題卡片顯示靜態頭像,其他頁面不受影響",
   "topicCardStyle_resetDefault": "恢復預設",

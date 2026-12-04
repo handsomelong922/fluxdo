@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/category.dart';
 import '../../models/topic.dart';
+import '../../modules/personal_topic_ui/topic_home_card_scope.dart';
 import '../../modules/personal_topic_ui/topic_tap_region.dart';
 import '../../models/topic_card_style.dart';
 
@@ -57,8 +58,9 @@ TopicCardLayout obtainTopicItemLayout({
 }) {
   final cardWidth = availableWidth ?? topicCardWidthFor(context);
   final categoryId = int.tryParse(topic.categoryId);
+  final hideAvatar = !messageStyle && TopicHomeCardScope.hidesAvatar(context);
   return TopicCardLayout.obtain(
-    identity: 'topic:${topic.id}',
+    identity: hideAvatar ? 'home-no-avatar:${topic.id}' : 'topic:${topic.id}',
     topic: topic,
     width: cardWidth,
     theme: Theme.of(context),
@@ -66,6 +68,7 @@ TopicCardLayout obtainTopicItemLayout({
     emojiUrlOf: topicCardEmojiUrlResolver,
     statsAvailableWidth: statsAvailableWidth ?? (cardWidth - 64),
     messageStyle: messageStyle,
+    hideAvatar: hideAvatar,
     customTitleColor: customTitleColor,
   );
 }

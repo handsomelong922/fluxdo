@@ -3,7 +3,7 @@ name: FluxDO Regex Android
 on:
   workflow_dispatch:
   push:
-    branches: [fluxdo-regex-review, fluxdo-ui-review, 'fluxdo-gpt-sync/**']
+    branches: [fluxdo-regex-review, fluxdo-ui-review, 'fluxdo-gpt-sync/**', 'fluxdo-ui-release/**']
 
 permissions: {}
 concurrency:
@@ -16,7 +16,7 @@ env:
 
 jobs:
   plan:
-    if: github.repository == 'handsomelong922/fluxdo' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fluxdo-regex-review' || github.ref == 'refs/heads/fluxdo-ui-review' || startsWith(github.ref, 'refs/heads/fluxdo-gpt-sync/'))
+    if: github.repository == 'handsomelong922/fluxdo' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fluxdo-regex-review' || github.ref == 'refs/heads/fluxdo-ui-review' || startsWith(github.ref, 'refs/heads/fluxdo-gpt-sync/') || startsWith(github.ref, 'refs/heads/fluxdo-ui-release/'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -58,11 +58,18 @@ jobs:
               test "$base" != "$upstream"
               git diff --check "$base" "$source"
               ;;
-            refs/heads/main)
-              test "$GITHUB_EVENT_NAME" = workflow_dispatch
-              base="$source"
+            refs/heads/main|refs/heads/fluxdo-ui-release/*)
+              if [[ "$GITHUB_REF" = refs/heads/main ]]; then
+                test "$GITHUB_EVENT_NAME" = workflow_dispatch
+                base="$source"
+              else
+                # 独立界面提交不属于上游同步；发布前仍校验所属主分支。
+                read -r base extra <<< "$(git show -s --format=%P "$source")"
+                [[ "$base" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
+                git diff --check "$base" "$source"
+              fi
               upstream=3b2908f88ea64d7f752d78da71da38cf2189aa55
-              merge=$(git log --first-parent --merges --format=%H --grep="^Sync FluxDO upstream [0-9a-f]\{40\}$" -1 "$source")
+              merge=$(git log --first-parent --merges --format=%H --grep="^Sync FluxDO upstream [0-9a-f]\{40\}$" -1 "$base")
               if [[ -n "$merge" ]]; then upstream=$(git rev-parse "$merge^2"); fi
               ;;
             *) exit 1 ;;

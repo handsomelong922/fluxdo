@@ -303,6 +303,8 @@
   "topicCardStyle_avatarLayoutInlineDesc": "Avatar sits with author and category at the card bottom",
   "topicCardStyle_avatarLayoutColumn": "Own column",
   "topicCardStyle_avatarLayoutColumnDesc": "Avatar on the left, title and info on the right",
+  "topicCardStyle_hideHomeAvatar": "Hide home feed avatars",
+  "topicCardStyle_hideHomeAvatarDesc": "Hide avatars only on the home feed and use the space for topic details.",
   "topicCardStyle_animatedAvatar": "Animated avatars",
   "topicCardStyle_animatedAvatarDesc": "When off, topic cards show static avatars; other pages are unaffected",
   "topicCardStyle_resetDefault": "Reset to default",

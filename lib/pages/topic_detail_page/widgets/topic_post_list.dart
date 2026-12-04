@@ -43,6 +43,7 @@ import '../../../widgets/post/post_item/render_parse_cache.dart';
 import '../../../widgets/post/post_item/segmented_long_post.dart';
 import '../../../widgets/post/small_action_item.dart' show PostTypes;
 import '../../../widgets/post/quote_image_scope.dart';
+import '../../../modules/personal_topic_ui/topic_detail_actions.dart';
 import 'topic_detail_header.dart';
 import 'shared_issue_button.dart';
 import 'topic_more_topics.dart';
@@ -1115,9 +1116,13 @@ class _TopicPostListState extends State<TopicPostList> {
             cacheExtent: Responsive.isMobile(context) ? 300 : 500,
             itemBuilder: (context, index) {
               if (index == 0) {
+                final space = TopicReadingChrome.leadingSpace(context);
                 return hasMoreBefore
-                    ? _buildLoadingRow(context, previous: true)
-                    : const SizedBox.shrink();
+                    ? Column(children: [
+                        space,
+                        _buildLoadingRow(context, previous: true),
+                      ])
+                    : space;
               }
               if (index == 1) {
                 return hasFirstPost

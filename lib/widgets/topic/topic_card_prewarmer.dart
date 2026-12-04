@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/category.dart';
 import '../../models/topic.dart';
 import '../../models/topic_card_style.dart';
+import '../../modules/personal_topic_ui/topic_home_card_scope.dart';
 import '../../services/discourse_cache_manager.dart';
 import '../../utils/idle_task.dart';
 import '../../utils/scroll_busy_signal.dart';
@@ -238,6 +239,7 @@ class TopicCardPrewarmScope extends StatelessWidget {
     this.messageStyle = false,
     this.compactPinned = false,
     this.customTitleColor,
+    this.hideAvatar = false,
     required this.child,
   });
 
@@ -249,11 +251,12 @@ class TopicCardPrewarmScope extends StatelessWidget {
   /// 仅话题发现列表使用紧凑置顶；历史、书签等列表照常预热普通卡片。
   final bool compactPinned;
   final Color? customTitleColor;
+  final bool hideAvatar;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return CardPrewarmScope<Topic>(
+    final scope = CardPrewarmScope<Topic>(
       items: topics,
       signature: (
         identityHashCode(topics),
@@ -263,6 +266,7 @@ class TopicCardPrewarmScope extends StatelessWidget {
         messageStyle,
         compactPinned,
         customTitleColor,
+        hideAvatar,
         identityHashCode(categoryMap),
         TopicCardStyleScope.current,
       ),
@@ -280,5 +284,6 @@ class TopicCardPrewarmScope extends StatelessWidget {
       },
       child: child,
     );
+    return TopicHomeCardScope(hideAvatar: hideAvatar, child: scope);
   }
 }

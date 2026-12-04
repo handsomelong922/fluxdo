@@ -10,6 +10,7 @@ import '../models/category.dart';
 import '../models/topic.dart';
 import '../models/topic_card_style.dart';
 import '../modules/personal_topic_ui/topic_title_color_dialog.dart';
+import '../modules/personal_topic_ui/topic_home_card_scope.dart';
 import '../providers/preferences_provider.dart';
 import '../utils/responsive.dart';
 import '../widgets/topic/painted_topic_card.dart';
@@ -192,6 +193,12 @@ class _TopicCardStyleSettingsPageState
         const SizedBox(height: 12),
         SegmentedCardGroup(
           children: [
+            M3eSwitchListTile(
+              title: Text(l10n.topicCardStyle_hideHomeAvatar),
+              subtitle: Text(l10n.topicCardStyle_hideHomeAvatarDesc),
+              value: style.hideHomeAvatar,
+              onChanged: (v) => _update(style.copyWith(hideHomeAvatar: v)),
+            ),
             RadioGroup<TopicCardAvatarLayout>(
               groupValue: style.avatarLayout,
               onChanged: (v) {
@@ -357,6 +364,7 @@ class _TopicCardStyleSettingsPageState
         statsAvailableWidth: 9999,
         style: style,
         customTitleColor: color,
+        hideAvatar: style.hideHomeAvatar,
       );
       return IgnorePointer(
         child: SizedBox(
@@ -366,7 +374,7 @@ class _TopicCardStyleSettingsPageState
       );
     }
 
-    return SizedBox(
+    final preview = SizedBox(
       width: cardWidth,
       child: TopicCard(
         topic: _previewTopic!,
@@ -383,6 +391,7 @@ class _TopicCardStyleSettingsPageState
             : null,
       ),
     );
+    return style.hideHomeAvatar ? TopicHomeCardScope(child: preview) : preview;
   }
 
   /// 标题字号滑块:13~18sp、0.5 步进,默认 15(与 SettingsRenderer

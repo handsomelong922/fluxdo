@@ -10,6 +10,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../models/topic.dart';
 import '../../models/category.dart';
 import '../../models/topic_card_style.dart';
+import '../../modules/personal_topic_ui/topic_home_card_scope.dart';
 import '../../providers/discourse_providers.dart';
 import '../../providers/preferences_provider.dart';
 import '../../utils/font_awesome_helper.dart';
@@ -416,6 +417,7 @@ class TopicCard extends ConsumerWidget {
     required Widget? unreadIndicator,
     required Category? category,
   }) {
+    final hideAvatar = TopicHomeCardScope.hidesAvatar(context);
     // 第1行：标题满宽置顶(最多两行) + 右侧未读槽位。
     // 论坛列表以标题为主信息,置顶让视线沿左边缘直扫
     final titleRow = Row(
@@ -496,12 +498,15 @@ class TopicCard extends ConsumerWidget {
         ],
         const SizedBox(height: 8),
         metadata(
-          withAvatarInline: style.avatarLayout == TopicCardAvatarLayout.inline,
+          withAvatarInline:
+              !hideAvatar && style.avatarLayout == TopicCardAvatarLayout.inline,
         ),
       ],
     );
 
-    if (style.avatarLayout != TopicCardAvatarLayout.column) return content;
+    if (hideAvatar || style.avatarLayout != TopicCardAvatarLayout.column) {
+      return content;
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
