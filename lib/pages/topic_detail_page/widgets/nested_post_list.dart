@@ -15,6 +15,7 @@ import '../../../l10n/s.dart';
 import '../../../models/nested_reading_position.dart';
 import '../../../widgets/common/positioned_stream_list.dart';
 import '../../../widgets/nested/nested_reading_scope.dart';
+import '../../../modules/personal_topic_ui/topic_detail_actions.dart';
 import '../../../models/topic.dart';
 import '../../../models/pending_post.dart';
 import '../../../providers/nested_topic_provider.dart';
@@ -640,6 +641,10 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
     final p = widget.params;
 
     final rows = <({String key, WidgetBuilder builder})>[
+      (
+        key: 'reading-controls-space',
+        builder: TopicReadingChrome.leadingSpace,
+      ),
       (
         key: 'header',
         builder: (context) => TopicDetailHeader(

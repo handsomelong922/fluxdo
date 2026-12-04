@@ -204,6 +204,7 @@ class TopicCardLayout {
     bool bandExpired = false,
     TopicCardStyle? style,
     Color? customTitleColor,
+    bool hideAvatar = false,
   }) {
     // 私信卡不受话题卡自定义样式影响:强制回默认。列表调用方不传
     // style 时直读全局快照(预览页显式传草稿值)
@@ -222,6 +223,7 @@ class TopicCardLayout {
       identityHashCode(category),
       initialTimeStr, // 按实际时间文案失效:文案不变的旧帖跨分钟继续命中
       customTitleColor,
+      hideAvatar,
       effStyle, // 值语义 ==:改样式设置即重排
     );
     final cached = _cache[identity];
@@ -300,6 +302,7 @@ class TopicCardLayout {
           : null,
       titleRightChips: const [],
       customTitleColor: customTitleColor,
+      hideAvatar: hideAvatar && !messageStyle,
       style: effStyle,
     );
     layout._doLayout!(width);
@@ -505,6 +508,7 @@ class TopicCardLayout {
     String? animatedAvatarUrlValue,
     required List<(_ChipKind, String)> titleRightChips,
     Color? customTitleColor,
+    bool hideAvatar = false,
     required TopicCardStyle style,
   }) {
     layoutBuildCount++;
@@ -519,6 +523,7 @@ class TopicCardLayout {
     // 头像布局:inline = 头像在元信息行内(32);column = 头像独占
     // 左列(40,与私信卡一致),标题/摘要/元信息统一从 contentX 起排
     final avatarCol =
+        !hideAvatar &&
         !messageStyle && style.avatarLayout == TopicCardAvatarLayout.column;
     const colAvatarD = 40.0;
     final contentX = avatarCol ? hPad + colAvatarD + 10 : hPad;
@@ -971,8 +976,9 @@ class TopicCardLayout {
       // (署名+时间 / 分类标签+统计);任一缺席(字段开关或数据缺失)
       // 则剩余字段合并单行 [左块 … 统计 时间],行随内容收缩
       const avatarD = 32.0;
-      final rightX = avatarCol ? contentX : hPad + avatarD + 8;
-      final metaWidth = avatarCol ? contentW : innerWidth - avatarD - 8;
+      final inlineAvatar = !hideAvatar && !avatarCol;
+      final rightX = inlineAvatar ? hPad + avatarD + 8 : contentX;
+      final metaWidth = inlineAvatar ? innerWidth - avatarD - 8 : contentW;
       author = (style.showAuthor && authorName.isNotEmpty) ? ab.build() : null;
       final twoRows = author != null && catTags != null;
       final timeW = time == null ? 0.0 : time!.longestLine + 8;
@@ -1010,10 +1016,13 @@ class TopicCardLayout {
       }
       final rightBlockH =
           firstH + (firstH > 0 && secondH > 0 ? 2 : 0.0) + secondH;
-      final hasMetaRow = avatarCol ? rightBlockH > 0 : true;
+      final hasMetaRow = inlineAvatar || rightBlockH > 0;
       if (hasMetaRow) y += 8;
       final double rowTop;
-      if (avatarCol) {
+      if (hideAvatar) {
+        rowTop = y;
+        y += rightBlockH;
+      } else if (avatarCol) {
         // 头像独占左列:顶对齐标题首行(复刻私信卡观感)
         avatarRect = Rect.fromLTWH(
           hPad,
@@ -1092,8 +1101,8 @@ class TopicCardLayout {
       cardHeight = contentBottom + vPad + 8;
     }
 
-    avatarUrl = avatarUrlValue;
-    animatedAvatarUrl = animatedAvatarUrlValue;
+    avatarUrl = hideAvatar ? null : avatarUrlValue;
+    animatedAvatarUrl = hideAvatar ? null : animatedAvatarUrlValue;
     semanticsLabel = [
       for (final (t, _) in titleSegments) t,
       if (author != null && authorName.isNotEmpty) authorName,

@@ -3402,42 +3402,45 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
     final inSearchMode = ref.watch(
       topicSearchProvider(widget.topicId).select((state) => state.isSearchMode),
     );
-    final actionsHeight = inSearchMode || _usesEmbeddedMobileWorkspaceChrome
-        ? kToolbarHeight
-        : TopicDetailActions.height;
-    final topicScaffold = Scaffold(
-      appBar: PreferredSize(
-        preferredSize: Size.fromHeight(actionsHeight),
-        child: Consumer(
-          builder: (context, ref, _) {
-            final detail = ref.watch(topicDetailProvider(params)).value;
-            return _buildAppBar(
-              theme: theme,
-              detail: detail,
-              notifier: notifier,
-            );
-          },
-        ),
+    final showReadingChrome =
+        !inSearchMode && !_usesEmbeddedMobileWorkspaceChrome;
+    final actions = Consumer(
+      builder: (context, ref, _) {
+        final detail = ref.watch(topicDetailProvider(params)).value;
+        return _buildAppBar(theme: theme, detail: detail, notifier: notifier);
+      },
+    );
+    final topicBody = ImageRefreshScope(
+      revision: _imageRefreshRevision,
+      child: Consumer(
+        builder: (context, ref, _) {
+          final detailAsync = ref.watch(topicDetailProvider(params));
+          // 按页面自身宽度分档(平行视界右栏、窗口缩放都以实际宽度为准)
+          return LayoutBuilder(
+            builder: (context, constraints) => _buildBody(
+              context,
+              detailAsync,
+              detailAsync.value,
+              notifier,
+              isLoggedIn,
+              pageWidth: constraints.maxWidth,
+              pageHeight: constraints.maxHeight,
+            ),
+          );
+        },
       ),
-      body: ImageRefreshScope(
-        revision: _imageRefreshRevision,
-        child: Consumer(
-          builder: (context, ref, _) {
-            final detailAsync = ref.watch(topicDetailProvider(params));
-            // 按页面自身宽度分档(平行视界右栏、窗口缩放都以实际宽度为准)
-            return LayoutBuilder(
-              builder: (context, constraints) => _buildBody(
-                context,
-                detailAsync,
-                detailAsync.value,
-                notifier,
-                isLoggedIn,
-                pageWidth: constraints.maxWidth,
-                pageHeight: constraints.maxHeight,
-              ),
-            );
-          },
-        ),
+    );
+    final topicScaffold = Scaffold(
+      appBar: showReadingChrome
+          ? null
+          : PreferredSize(
+              preferredSize: const Size.fromHeight(kToolbarHeight),
+              child: actions,
+            ),
+      body: TopicReadingChrome(
+        enabled: showReadingChrome,
+        actions: actions,
+        child: topicBody,
       ),
     );
 

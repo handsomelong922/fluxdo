@@ -345,7 +345,7 @@ class _RenderTopicCard extends RenderBox
     // 头像:动图 overlay 未就绪时画静态首帧(TopicCardImages 单帧,
     // 未到则灰底)顶住观感;overlay 首帧就绪后停画 —— 透明 gif 的帧
     // 挡不住底图,继续画会从透明像素后透出"静态+动态双影"
-    if (_paintStaticAvatar) {
+    if (_paintStaticAvatar && !l.avatarRect.isEmpty) {
       final avatarRect = l.avatarRect.shift(offset);
       final avatar = l.avatarUrl == null
           ? null

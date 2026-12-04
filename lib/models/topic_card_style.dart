@@ -12,7 +12,7 @@ enum TopicCardAvatarLayout {
 }
 
 /// 话题卡片自定义样式:元信息可精简字段开关 + 头像布局 + 动态头像开关。
-/// 卡片骨架(分类/标题/时间/未读状态/头像)恒定显示,不提供开关 ——
+/// 卡片骨架(分类/标题/时间/未读状态)恒定显示 ——
 /// 保证任意配置组合下卡片形态完整;可精简的只有作者名/标签/统计。
 /// 仅作用于普通话题卡;私信卡(messageStyle)与置顶紧凑卡不受影响。
 @immutable
@@ -30,6 +30,9 @@ class TopicCardStyle {
 
   /// 关闭后话题卡头像强制静态(不下载/播放 gif 等动图),其他页面不受影响
   final bool animatedAvatar;
+
+  /// 只隐藏首页列表中的头像，不改变其他页面的卡片样式。
+  final bool hideHomeAvatar;
 
   /// 是否显示帖子正文内容摘要(类似 X / 推特信息流模式)
   final bool showExcerpt;
@@ -53,6 +56,7 @@ class TopicCardStyle {
     this.titleFontSize = 15.0,
     this.titleColor,
     this.animatedAvatar = true,
+    this.hideHomeAvatar = false,
     this.showExcerpt = false,
     this.showImages = false,
     this.allowExcerptFetch = false,
@@ -74,6 +78,7 @@ class TopicCardStyle {
     int? titleColor,
     bool resetTitleColor = false,
     bool? animatedAvatar,
+    bool? hideHomeAvatar,
     bool? showExcerpt,
     bool? showImages,
     bool? allowExcerptFetch,
@@ -89,6 +94,7 @@ class TopicCardStyle {
       titleFontSize: titleFontSize ?? this.titleFontSize,
       titleColor: resetTitleColor ? null : (titleColor ?? this.titleColor),
       animatedAvatar: animatedAvatar ?? this.animatedAvatar,
+      hideHomeAvatar: hideHomeAvatar ?? this.hideHomeAvatar,
       showExcerpt: showExcerpt ?? this.showExcerpt,
       showImages: showImages ?? this.showImages,
       allowExcerptFetch: allowExcerptFetch ?? this.allowExcerptFetch,
@@ -119,6 +125,7 @@ class TopicCardStyle {
           _ => null,
         },
         animatedAvatar: json['animatedAvatar'] as bool? ?? true,
+        hideHomeAvatar: json['hideHomeAvatar'] == true,
         showExcerpt: json['showExcerpt'] as bool? ?? false,
         showImages: json['showImages'] as bool? ?? false,
         allowExcerptFetch: json['allowExcerptFetch'] as bool? ?? false,
@@ -140,6 +147,7 @@ class TopicCardStyle {
     'titleFontSize': titleFontSize,
     if (titleColor != null) 'titleColor': titleColor,
     'animatedAvatar': animatedAvatar,
+    if (hideHomeAvatar) 'hideHomeAvatar': true,
     'showExcerpt': showExcerpt,
     'showImages': showImages,
     'allowExcerptFetch': allowExcerptFetch,
@@ -159,6 +167,7 @@ class TopicCardStyle {
         other.titleFontSize == titleFontSize &&
         other.titleColor == titleColor &&
         other.animatedAvatar == animatedAvatar &&
+        other.hideHomeAvatar == hideHomeAvatar &&
         other.showExcerpt == showExcerpt &&
         other.showImages == showImages &&
         other.allowExcerptFetch == allowExcerptFetch &&
@@ -176,6 +185,7 @@ class TopicCardStyle {
     titleFontSize,
     titleColor,
     animatedAvatar,
+    hideHomeAvatar,
     showExcerpt,
     showImages,
     allowExcerptFetch,

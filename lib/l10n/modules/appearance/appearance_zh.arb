@@ -376,6 +376,8 @@
   "topicCardStyle_avatarLayoutInlineDesc": "头像与作者、分类等信息同处卡片底部",
   "topicCardStyle_avatarLayoutColumn": "独占一列",
   "topicCardStyle_avatarLayoutColumnDesc": "头像位于卡片左侧,标题与信息在右侧",
+  "topicCardStyle_hideHomeAvatar": "关闭首页帖子头像",
+  "topicCardStyle_hideHomeAvatarDesc": "仅隐藏首页帖子卡片头像，分类、标签和其他信息向左补位。",
   "topicCardStyle_animatedAvatar": "动态头像",
   "topicCardStyle_animatedAvatarDesc": "关闭后话题卡片显示静态头像,其他页面不受影响",
   "topicCardStyle_resetDefault": "恢复默认",

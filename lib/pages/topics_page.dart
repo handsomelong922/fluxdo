@@ -3142,6 +3142,7 @@ class _TopicListState extends ConsumerState<_TopicList>
         return TopicCardPrewarmScope(
           topics: topics,
           compactPinned: true,
+          hideAvatar: widget.categoryId == null && topicCardStyle.hideHomeAvatar,
           customTitleColor: customTitleColor,
           categoryMap: widget.categoryMap,
           statsAvailableWidth: statsAvailableWidth,
