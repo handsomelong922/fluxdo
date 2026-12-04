@@ -1,11 +1,9 @@
 name: FluxDO Regex Android
 
 on:
-  schedule:
-    - cron: '41 1 * * *'
   workflow_dispatch:
   push:
-    branches: [main, fluxdo-regex-review, fluxdo-ui-review]
+    branches: [fluxdo-regex-review, fluxdo-ui-review, 'fluxdo-gpt-sync/**']
 
 permissions: {}
 concurrency:
@@ -18,10 +16,10 @@ env:
 
 jobs:
   plan:
-    if: github.repository == 'handsomelong922/fluxdo' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fluxdo-regex-review' || github.ref == 'refs/heads/fluxdo-ui-review')
+    if: github.repository == 'handsomelong922/fluxdo' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fluxdo-regex-review' || github.ref == 'refs/heads/fluxdo-ui-review' || startsWith(github.ref, 'refs/heads/fluxdo-gpt-sync/'))
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     outputs:
       build: ${{ steps.plan.outputs.build }}
       preview: ${{ steps.plan.outputs.preview }}
@@ -38,50 +36,47 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Prepare a local candidate and check publication state
+      - name: Validate the supplied source and check publication state
         id: plan
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/fork-tools"
-          cp scripts/ci/fluxdo_regex/{plan,state}.sh "$RUNNER_TEMP/fork-tools/"
-          state="$RUNNER_TEMP/fork-tools/state.sh"
-          bash scripts/ci/fluxdo_regex/test_sync.sh
-          if [[ "$GITHUB_EVENT_NAME" = push && "$GITHUB_REF" = refs/heads/main ]]; then
-            before=$(jq -r .before "$GITHUB_EVENT_PATH")
-            if git cat-file -e "$before^{commit}" 2>/dev/null &&
-               git diff --quiet "$before" "$GITHUB_SHA" -- .github/workflows/fluxdo-regex-android.yml; then
-              echo 'Routine main push; the scheduled/manual check will handle this source' >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          fi
-          if [[ "$GITHUB_EVENT_NAME" = schedule ]]; then
-            set +e
-            bash "$state" due
-            result=$?
-            set -e
-            if [[ "$result" = 75 ]]; then
-              echo '72 hours have not elapsed since the last successful check' >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            elif [[ "$result" != 0 ]]; then exit "$result"; fi
-          fi
-          if [[ "$GITHUB_REF" = refs/heads/fluxdo-regex-review || "$GITHUB_REF" = refs/heads/fluxdo-ui-review ]]; then
-            source="$GITHUB_SHA"
-            echo 'preview=true' >> "$GITHUB_OUTPUT"
-          else
-            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-            git fetch --no-tags https://github.com/Lingyan000/fluxdo.git refs/heads/main
-            bash "$RUNNER_TEMP/fork-tools/plan.sh" > "$RUNNER_TEMP/candidate"
-            grep -E '^(base|upstream|source|tag)=' "$RUNNER_TEMP/candidate" >> "$GITHUB_OUTPUT"
-            source=$(git rev-parse HEAD)
-            tag="fluxdo-regex-$source"
+          source=$(git rev-parse HEAD)
+          test "$source" = "$GITHUB_SHA"
+          tag="fluxdo-regex-$source"
+          case "$GITHUB_REF" in
+            refs/heads/fluxdo-regex-review|refs/heads/fluxdo-ui-review)
+              echo 'preview=true' >> "$GITHUB_OUTPUT"
+              ;;
+            refs/heads/fluxdo-gpt-sync/*)
+              # The scheduler checked upstream and prepared this merge before CI.
+              read -r base upstream extra <<< "$(git show -s --format=%P "$source")"
+              test -z "$extra"
+              [[ "$base" =~ ^[0-9a-f]{40}$ && "$upstream" =~ ^[0-9a-f]{40}$ ]]
+              test "$base" != "$upstream"
+              git diff --check "$base" "$source"
+              ;;
+            refs/heads/main)
+              test "$GITHUB_EVENT_NAME" = workflow_dispatch
+              base="$source"
+              upstream=3b2908f88ea64d7f752d78da71da38cf2189aa55
+              merge=$(git log --first-parent --merges --format=%H --grep="^Sync FluxDO upstream [0-9a-f]\{40\}$" -1 "$source")
+              if [[ -n "$merge" ]]; then upstream=$(git rev-parse "$merge^2"); fi
+              ;;
+            *) exit 1 ;;
+          esac
+          if [[ -n "${base:-}" ]]; then
+            printf 'base=%s\nupstream=%s\n' "$base" "$upstream" >> "$GITHUB_OUTPUT"
+            git merge-base --is-ancestor "$upstream" "$source"
+            remote=$(git ls-remote origin refs/heads/main | cut -f1)
+            [[ "$remote" = "$base" || "$remote" = "$source" ]] || {
+              echo '::error::main changed since this candidate was prepared'; exit 1; }
             if gh release view "$tag" --json isDraft > "$RUNNER_TEMP/existing" 2>"$RUNNER_TEMP/lookup-error"; then
               if jq -e '.isDraft == false' "$RUNNER_TEMP/existing" >/dev/null; then
                 test "$(git ls-remote origin "refs/tags/$tag" | cut -f1)" = "$source"
-                bash "$state" mark
-                echo 'No upstream delta; this candidate is already published' >> "$GITHUB_STEP_SUMMARY"
+                echo 'Candidate already published' >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
             else
@@ -89,6 +84,7 @@ jobs:
                 cat "$RUNNER_TEMP/lookup-error"; exit 1; }
             fi
           fi
+          printf 'source=%s\ntag=%s\n' "$source" "$tag" >> "$GITHUB_OUTPUT"
           gh release list --limit 100 --json tagName,isDraft | jq -r             '.[] | select(.isDraft == false) | .tagName | select(startswith("fluxdo-regex-"))' > "$RUNNER_TEMP/old-tags"
           last=2026090449
           if read -r previous < "$RUNNER_TEMP/old-tags"; then

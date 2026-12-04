@@ -66,5 +66,4 @@ else
 fi
 gh release view "$TAG" --json isDraft,url --jq 'select(.isDraft==false)|.url' > "$RUNNER_TEMP/release-url"
 test -s "$RUNNER_TEMP/release-url"
-bash scripts/ci/fluxdo_regex/state.sh mark
 cat "$RUNNER_TEMP/release-url" >> "$GITHUB_STEP_SUMMARY"
