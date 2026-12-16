@@ -112,6 +112,7 @@ class MarkdownToolbar extends StatefulWidget {
   final EmojiPopoverController? emojiPopover;
   final ComposerToolsAnchor? toolsAnchor;
 
+  final Widget? topBanner;
   final Widget? metaBar;
   final VoidCallback? onResumeEditing;
   final void Function(int direction, {required bool extend})?
@@ -137,6 +138,7 @@ class MarkdownToolbar extends StatefulWidget {
     this.visibleToolIds,
     this.emojiPopover,
     this.toolsAnchor,
+    this.topBanner,
     this.metaBar,
     this.onResumeEditing,
     this.onMoveCursorVertical,
@@ -153,8 +155,25 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
   late MarkdownInsertionAnchors _uploadAnchors;
   final _uploads = UploadTaskController();
 
+  @visibleForTesting
+  UploadTaskController get debugUploads => _uploads;
+
+  @visibleForTesting
+  MarkdownInsertionAnchors get debugUploadAnchors => _uploadAnchors;
+
   /// 失败待处理的任务也阻止发布；媒体旧流程仍计入保护。
   bool get hasPendingUploads => _uploads.hasPending || _uploadingCount > 0;
+
+  /// 源码模式切换为富文本（带未完成上传拦截）。
+  void switchToRichMode() => _handleSwitchToRich();
+
+  void _handleSwitchToRich() {
+    if (hasPendingUploads) {
+      ToastService.showError(context.l10n.editorUploads_pendingSwitchMode);
+      return;
+    }
+    widget.onSwitchToRich?.call();
+  }
 
   bool get isInsertingUpload => _uploadAnchors.isInserting;
 
@@ -267,10 +286,32 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     return false;
   }
 
+  Future<void> _deleteOwnedTempFiles(Iterable<String> paths) async {
+    for (final path in paths) {
+      if (path.isEmpty) continue;
+      final file = File(path);
+      final maxAttempts = Platform.isWindows ? 5 : 1;
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          if (!await file.exists()) break;
+          await file.delete();
+          break;
+        } on FileSystemException {
+          if (attempt + 1 >= maxAttempts) break;
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        } catch (_) {
+          break;
+        }
+      }
+    }
+  }
+
   /// 处理粘贴事件：仅检测剪贴板图片，文本粘贴由 TextField 自行处理
   Future<bool> pasteImageFromClipboard() async {
     final anchor = _uploadAnchors.capture();
     _uploadingCount++;
+    String? createdTempPath;
+    var delegated = false;
     try {
       final clipboard = SystemClipboard.instance;
       if (clipboard == null) return false;
@@ -279,15 +320,18 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
       if (result != null) {
         final (bytes, ext) = result;
         final tempDir = await getTemporaryDirectory();
-        final fileName = 'paste_${DateTime.now().millisecondsSinceEpoch}.$ext';
+        final fileName = 'paste_${DateTime.now().microsecondsSinceEpoch}.$ext';
         final tempFile = File(p.join(tempDir.path, fileName));
+        createdTempPath = tempFile.path;
         await tempFile.writeAsBytes(bytes);
 
         if (!mounted) return false;
+        delegated = true;
         await uploadImageFromPath(
           imagePath: tempFile.path,
           imageName: fileName,
           insertionAnchor: _uploadAnchors.fork(anchor),
+          extraOwnedTempPaths: <String>[tempFile.path],
         );
         return true;
       }
@@ -296,6 +340,9 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     } finally {
       _uploadingCount--;
       _uploadAnchors.release(anchor);
+      if (!delegated && createdTempPath != null) {
+        unawaited(_deleteOwnedTempFiles(<String>[createdTempPath]));
+      }
     }
     return false;
   }
@@ -304,19 +351,35 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
   Future<void> uploadImageFromBytes({
     required Uint8List bytes,
     required String fileName,
+    @visibleForTesting
+    Future<void> Function(File file, Uint8List bytes)? debugWriteBytes,
   }) async {
     final anchor = _uploadAnchors.capture();
     _uploadingCount++;
+    String? createdTempPath;
+    var delegated = false;
     try {
       final tempDir = await getTemporaryDirectory();
-      final tempFile = File(p.join(tempDir.path, fileName));
-      await tempFile.writeAsBytes(bytes);
+      final tempFile = File(
+        p.join(
+          tempDir.path,
+          'upload_${DateTime.now().microsecondsSinceEpoch}_${p.basename(fileName)}',
+        ),
+      );
+      createdTempPath = tempFile.path;
+      if (debugWriteBytes != null) {
+        await debugWriteBytes(tempFile, bytes);
+      } else {
+        await tempFile.writeAsBytes(bytes);
+      }
 
       if (!mounted) return;
+      delegated = true;
       await uploadImageFromPath(
         imagePath: tempFile.path,
         imageName: fileName,
         insertionAnchor: _uploadAnchors.fork(anchor),
+        extraOwnedTempPaths: <String>[tempFile.path],
       );
     } on DioException catch (_) {
       // 网络错误已由 ErrorInterceptor 处理
@@ -325,6 +388,9 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     } finally {
       _uploadingCount--;
       _uploadAnchors.release(anchor);
+      if (!delegated && createdTempPath != null) {
+        unawaited(_deleteOwnedTempFiles(<String>[createdTempPath]));
+      }
     }
   }
 
@@ -394,13 +460,37 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     );
   }
 
-  /// 在行首添加前缀（用于标题、列表等）
+  /// 枚举选区覆盖的所有行区间 `(lineStart, lineEnd)`。
+  List<(int, int)> _selectedLineRanges(String text, TextSelection selection) {
+    final selStart = selection.start.clamp(0, text.length);
+    final selEnd = selection.end.clamp(0, text.length);
+    var firstLineStart = selStart;
+    while (firstLineStart > 0 && text[firstLineStart - 1] != '\n') {
+      firstLineStart--;
+    }
+    // 非折叠选区恰好落在某行首（前一个字符是 \n）时，不把下一行卷入操作。
+    final effectiveEnd =
+        !selection.isCollapsed && selEnd > selStart && text[selEnd - 1] == '\n'
+        ? selEnd - 1
+        : selEnd;
+    final ranges = <(int, int)>[];
+    var cursor = firstLineStart;
+    while (true) {
+      final nl = text.indexOf('\n', cursor);
+      final lineEnd = nl == -1 ? text.length : nl;
+      ranges.add((cursor, lineEnd));
+      if (nl == -1 || lineEnd >= effectiveEnd) break;
+      cursor = nl + 1;
+    }
+    return ranges;
+  }
+
+  /// 在行首添加或取消前缀（支持单行/多行及正/反向选区，保留选区方向）。
   void applyLinePrefix(String prefix) {
     final selection = widget.controller.selection;
     final text = widget.controller.text;
 
     if (!selection.isValid) {
-      // 没有选中，在文本末尾添加
       final newText = text.isEmpty ? prefix : '$text\n$prefix';
       widget.controller.value = TextEditingValue(
         text: newText,
@@ -409,41 +499,141 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
       return;
     }
 
-    // 找到选中区域所在行的开始位置
-    int lineStart = selection.start;
-    while (lineStart > 0 && text[lineStart - 1] != '\n') {
-      lineStart--;
+    final lines = _selectedLineRanges(text, selection);
+    final allHavePrefix = lines.every(
+      (r) => text.substring(r.$1, r.$2).startsWith(prefix),
+    );
+
+    final edits = <(int start, int removeLen, int addLen)>[];
+    final buffer = StringBuffer();
+    var pos = 0;
+    for (final (lineStart, lineEnd) in lines) {
+      if (lineStart > pos) {
+        buffer.write(text.substring(pos, lineStart));
+      }
+      final line = text.substring(lineStart, lineEnd);
+      if (allHavePrefix) {
+        buffer.write(line.substring(prefix.length));
+        edits.add((lineStart, prefix.length, 0));
+      } else if (!line.startsWith(prefix)) {
+        buffer.write(prefix);
+        buffer.write(line);
+        edits.add((lineStart, 0, prefix.length));
+      } else {
+        buffer.write(line);
+      }
+      pos = lineEnd;
+    }
+    if (pos < text.length) {
+      buffer.write(text.substring(pos));
+    }
+    final newText = buffer.toString();
+
+    int mapOffset(int offset) {
+      var mapped = offset;
+      for (final (editStart, removeLen, addLen) in edits) {
+        if (removeLen > 0) {
+          if (offset >= editStart + removeLen) {
+            mapped -= removeLen;
+          } else if (offset > editStart) {
+            mapped -= offset - editStart;
+          }
+        } else if (addLen > 0) {
+          if (offset >= editStart) {
+            mapped += addLen;
+          }
+        }
+      }
+      return mapped.clamp(0, newText.length);
     }
 
-    // 检查行首是否已有相同前缀
-    final lineEnd = text.indexOf('\n', lineStart);
-    final currentLine = lineEnd == -1
-        ? text.substring(lineStart)
-        : text.substring(lineStart, lineEnd);
+    final base = selection.baseOffset.clamp(0, text.length);
+    final extent = selection.extentOffset.clamp(0, text.length);
+    final newBase = mapOffset(base);
+    final newExtent = mapOffset(extent);
 
-    if (currentLine.startsWith(prefix)) {
-      // 已有前缀，移除它
-      final newText = text.replaceRange(
-        lineStart,
-        lineStart + prefix.length,
-        '',
-      );
-      widget.controller.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(
-          offset: selection.start - prefix.length,
-        ),
-      );
-    } else {
-      // 添加前缀
-      final newText = text.replaceRange(lineStart, lineStart, prefix);
-      widget.controller.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(
-          offset: selection.start + prefix.length,
-        ),
-      );
+    widget.controller.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
+    );
+  }
+
+  static final _headingPrefixRe = RegExp(r'^#{1,6}[ \t]+');
+
+  /// 清除当前行或选中各行的 Markdown 标题前缀（`Cmd/Ctrl+Alt+0`）。
+  void clearHeadingPrefix() {
+    final selection = widget.controller.selection;
+    final text = widget.controller.text;
+    if (!selection.isValid) return;
+
+    final lines = _selectedLineRanges(text, selection);
+    final edits = <(int start, int removeLen)>[];
+    final buffer = StringBuffer();
+    var pos = 0;
+    for (final (lineStart, lineEnd) in lines) {
+      if (lineStart > pos) {
+        buffer.write(text.substring(pos, lineStart));
+      }
+      final line = text.substring(lineStart, lineEnd);
+      final match = _headingPrefixRe.firstMatch(line);
+      if (match != null) {
+        final removeLen = match.end;
+        buffer.write(line.substring(removeLen));
+        edits.add((lineStart, removeLen));
+      } else {
+        buffer.write(line);
+      }
+      pos = lineEnd;
     }
+    if (edits.isEmpty) return;
+    if (pos < text.length) {
+      buffer.write(text.substring(pos));
+    }
+    final newText = buffer.toString();
+
+    int mapOffset(int offset) {
+      var mapped = offset;
+      for (final (editStart, removeLen) in edits) {
+        if (offset >= editStart + removeLen) {
+          mapped -= removeLen;
+        } else if (offset > editStart) {
+          mapped -= offset - editStart;
+        }
+      }
+      return mapped.clamp(0, newText.length);
+    }
+
+    final base = selection.baseOffset.clamp(0, text.length);
+    final extent = selection.extentOffset.clamp(0, text.length);
+    widget.controller.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(
+        baseOffset: mapOffset(base),
+        extentOffset: mapOffset(extent),
+      ),
+    );
+  }
+
+  /// 插入下划线标记 `[u]...[/u]`。
+  void insertUnderline() {
+    wrapSelection('[u]', '[/u]', placeholder: S.current.editor_shortcutUnderline);
+    widget.focusNode?.requestFocus();
+  }
+
+  /// 插入分隔线 `---`。
+  void insertHorizontalRule() {
+    insertBlockSnippet('---');
+    widget.focusNode?.requestFocus();
+  }
+
+  /// 纯字面文本粘贴（不触发剪贴板图片上传或 URL 自动套链）。
+  Future<void> pastePlainTextFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = data?.text;
+    if (text == null || text.isEmpty) return;
+    insertText(text);
+    widget.focusNode?.requestFocus();
   }
 
   /// 插入代码块（带占位符并自动选中）
@@ -493,46 +683,32 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
 
   /// 插入链接（显示对话框）
   Future<void> insertLink(BuildContext context) async {
-    final selection = widget.controller.selection;
-    final text = widget.controller.text;
+    final range = _uploadAnchors.captureRange();
+    final initialText = range.start != range.end
+        ? widget.controller.text.substring(range.start, range.end)
+        : null;
 
-    // 获取选中的文本作为初始链接文本
-    String? initialText;
-    if (selection.isValid && selection.start != selection.end) {
-      initialText = selection.textInside(text);
-    }
+    try {
+      final result = await showLinkInsertDialog(
+        context,
+        initialText: initialText,
+      );
+      if (!mounted) return;
+      if (result == null) {
+        widget.focusNode?.requestFocus();
+        return;
+      }
 
-    // 显示对话框
-    final result = await showLinkInsertDialog(
-      context,
-      initialText: initialText,
-    );
+      final url = result['url']!;
+      final rawText = result['text']!.trim();
+      final linkText = rawText.isEmpty ? url : rawText;
+      final link = '[$linkText]($url)';
 
-    if (result == null) {
-      // 用户取消
+      _uploadAnchors.replaceRange(range, link);
       widget.focusNode?.requestFocus();
-      return;
+    } finally {
+      _uploadAnchors.releaseRange(range);
     }
-
-    final url = result['url']!;
-    final rawText = result['text']!.trim();
-    final linkText = rawText.isEmpty ? url : rawText;
-    final link = '[$linkText]($url)';
-
-    // 插入链接
-    final insertPos = selection.isValid ? selection.start : text.length;
-    final endPos = selection.isValid && selection.start != selection.end
-        ? selection.end
-        : insertPos;
-
-    final newText = text.replaceRange(insertPos, endPos, link);
-
-    widget.controller.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: insertPos + link.length),
-    );
-
-    widget.focusNode?.requestFocus();
   }
 
   /// 插入删除线（带占位符并自动选中）
@@ -626,37 +802,28 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
   ///
   /// 有选中文本时预填明文并在返回后**替换选区**；无选中则插入光标处。
   Future<void> insertEncryptedBlock() async {
-    final selection = widget.controller.selection;
-    final text = widget.controller.text;
+    final range = _uploadAnchors.captureRange();
+    final initialText = range.start != range.end
+        ? widget.controller.text.substring(range.start, range.end)
+        : null;
 
-    String? initialText;
-    if (selection.isValid && selection.start != selection.end) {
-      initialText = selection.textInside(text);
-    }
+    try {
+      final ciphertext = await showCryptoEncryptSheet(
+        context: context,
+        initialPlaintext: initialText,
+      );
+      if (!mounted) return;
+      if (ciphertext == null) {
+        widget.focusNode?.requestFocus();
+        return;
+      }
 
-    final ciphertext = await showCryptoEncryptSheet(
-      context: context,
-      initialPlaintext: initialText,
-    );
-
-    if (ciphertext == null) {
+      final block = '```enc\n$ciphertext\n```';
+      _uploadAnchors.replaceRange(range, block);
       widget.focusNode?.requestFocus();
-      return;
+    } finally {
+      _uploadAnchors.releaseRange(range);
     }
-
-    final block = '```enc\n$ciphertext\n```';
-    final insertPos = selection.isValid ? selection.start : text.length;
-    final endPos = selection.isValid && selection.start != selection.end
-        ? selection.end
-        : insertPos;
-
-    final newText = text.replaceRange(insertPos, endPos, block);
-    widget.controller.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: insertPos + block.length),
-    );
-
-    widget.focusNode?.requestFocus();
   }
 
   /// 插入行内代码（带占位符并自动选中）
@@ -827,13 +994,19 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
 
   /// 插入模板（显示模板选择弹窗）
   Future<void> insertTemplate(BuildContext context) async {
-    final template = await showTemplateInsertDialog(context);
-    if (template == null) {
+    final range = _uploadAnchors.captureRange();
+    try {
+      final template = await showTemplateInsertDialog(context);
+      if (!mounted) return;
+      if (template == null) {
+        widget.focusNode?.requestFocus();
+        return;
+      }
+      _uploadAnchors.replaceRange(range, template.content);
       widget.focusNode?.requestFocus();
-      return;
+    } finally {
+      _uploadAnchors.releaseRange(range);
     }
-    insertText(template.content);
-    widget.focusNode?.requestFocus();
   }
 
   /// 插入 Obsidian Callout（带占位符并自动选中）
@@ -944,12 +1117,14 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     required MarkdownInsertionAnchor anchor,
     required bool image,
     PreparedMediaUpload? media,
+    UploadDisposed? onDispose,
   }) {
     _uploads.add(
       UploadTaskRequest(
         path: path,
         name: name,
         isImage: image,
+        onDispose: onDispose,
         execute:
             media?.execute ??
             (token, progress) => image
@@ -964,7 +1139,9 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
                     onProgress: progress,
                   ),
         onCompleted: (task, result) {
-          if (!mounted) return;
+          if (!mounted || !_uploads.isDeliveryActive(task.id, task.generation)) {
+            return;
+          }
           _seedUploadCache(result);
           _uploadAnchors.insertBlock(
             anchor,
@@ -983,19 +1160,31 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     required String imageName,
     String? motionPath,
     MarkdownInsertionAnchor? insertionAnchor,
+    PickedPhotoLease? photoLease,
+    List<String> extraOwnedTempPaths = const <String>[],
   }) async {
     final anchor = insertionAnchor ?? _uploadAnchors.capture();
     var registered = false;
+    PickedPhotoLease? localLease;
+    ImageUploadResult? confirmed;
+    PreparedLivePhotoUpload? live;
     _uploadingCount++;
     try {
       if (!mounted) return;
-      final photo = motionPath != null
-          ? PickedPhoto(
-              path: imagePath,
-              name: imageName,
-              motionPath: motionPath,
-            )
-          : await LivePhotoPicker.fromPath(imagePath, imageName);
+      final PickedPhoto photo;
+      if (photoLease != null) {
+        photo = photoLease.photo;
+      } else if (motionPath != null) {
+        photo = PickedPhoto(
+          path: imagePath,
+          name: imageName,
+          motionPath: motionPath,
+        );
+      } else {
+        photo = await LivePhotoPicker.fromPath(imagePath, imageName);
+        localLease = PickedPhotoLease(photo);
+      }
+      final activeLease = photoLease ?? localLease;
       if (!mounted) return;
       final result = await showImageUploadDialog(
         context,
@@ -1003,24 +1192,62 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
         imageName: imageName,
         motionPath: photo.motionPath,
       );
+      confirmed = result;
       if (result == null || !mounted) return;
-      final live = result.motionPath == null
+      live = result.motionPath == null
           ? null
           : await prepareLivePhotoUpload(context, result);
       if (!mounted || (result.motionPath != null && live == null)) return;
+      final preparedLive = live;
+      final ownedExtras = List<String>.unmodifiable(extraOwnedTempPaths);
+      final needsDispose =
+          (activeLease != null && activeLease.photo.hasOwnedTemp) ||
+          preparedLive != null ||
+          result.ownedTempPaths.isNotEmpty ||
+          ownedExtras.isNotEmpty;
+      final UploadDisposed? onDispose = needsDispose
+          ? () async {
+              await activeLease?.release();
+              if (preparedLive != null) {
+                await preparedLive.releaseOwnedFiles();
+              } else {
+                await result.releaseOwnedFiles();
+              }
+              if (ownedExtras.isNotEmpty) {
+                await _deleteOwnedTempFiles(ownedExtras);
+              }
+            }
+          : null;
       _enqueueUpload(
         path: result.path,
         name: result.originalName,
         anchor: anchor,
         image: true,
-        media: live,
+        media: preparedLive,
+        onDispose: onDispose,
       );
+      activeLease?.markClaimed();
+      live = null;
+      confirmed = null;
       registered = true;
     } catch (e, s) {
       AppErrorHandler.handleUnexpected(e, s);
     } finally {
       _uploadingCount--;
-      if (!registered) _uploadAnchors.release(anchor);
+      if (!registered) {
+        _uploadAnchors.release(anchor);
+        if (live != null) {
+          unawaited(live.releaseOwnedFiles());
+        } else if (confirmed != null) {
+          unawaited(confirmed.releaseOwnedFiles());
+        }
+        if (extraOwnedTempPaths.isNotEmpty) {
+          unawaited(_deleteOwnedTempFiles(extraOwnedTempPaths));
+        }
+      }
+      if (localLease != null) {
+        unawaited(localLease.releaseIfUnclaimed());
+      }
     }
   }
 
@@ -1028,43 +1255,76 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
   Future<void> pickAndUploadImages() async {
     final anchor = _uploadAnchors.capture();
     _uploadingCount++;
+    var leases = <PickedPhotoLease>[];
+    List<ImageUploadResult>? multiResults;
+    final enqueuedResults = <ImageUploadResult>{};
     try {
       final images = await LivePhotoPicker.pickImages();
-      if (!mounted || images.isEmpty) return;
-      if (images.length == 1 ||
-          images.any((image) => image.motionPath != null)) {
-        for (final image in images) {
+      leases = [for (final image in images) PickedPhotoLease(image)];
+      if (!mounted || leases.isEmpty) return;
+      if (leases.length == 1 ||
+          leases.any((lease) => lease.photo.motionPath != null)) {
+        for (final lease in leases) {
           if (!mounted) return;
           await uploadImageFromPath(
-            imagePath: image.path,
-            imageName: image.name,
-            motionPath: image.motionPath,
+            imagePath: lease.photo.path,
+            imageName: lease.photo.name,
+            motionPath: lease.photo.motionPath,
             insertionAnchor: _uploadAnchors.fork(anchor),
+            photoLease: lease,
           );
         }
         return;
       }
       final results = await showMultiImageUploadDialog(
         context,
-        imagePaths: images.map((e) => e.path).toList(),
-        imageNames: images.map((e) => e.name).toList(),
+        imagePaths: leases.map((e) => e.photo.path).toList(),
+        imageNames: leases.map((e) => e.photo.name).toList(),
       );
+      multiResults = results;
       if (!mounted || results == null || results.isEmpty) return;
       // 先创建全部锚点，完成顺序不影响正文中的原始选择顺序。
       final anchors = [for (final _ in results) _uploadAnchors.fork(anchor)];
       for (var i = 0; i < results.length; i++) {
+        final result = results[i];
+        final lease =
+            result.sourceIndex >= 0 && result.sourceIndex < leases.length
+            ? leases[result.sourceIndex]
+            : null;
+        final needsDispose =
+            (lease != null && lease.photo.hasOwnedTemp) ||
+            result.ownedTempPaths.isNotEmpty;
+        final UploadDisposed? onDispose = needsDispose
+            ? () async {
+                await lease?.release();
+                await result.releaseOwnedFiles();
+              }
+            : null;
         _enqueueUpload(
-          path: results[i].path,
-          name: results[i].originalName,
+          path: result.path,
+          name: result.originalName,
           anchor: anchors[i],
           image: true,
+          onDispose: onDispose,
         );
+        enqueuedResults.add(result);
+        lease?.markClaimed();
       }
     } catch (e, s) {
       AppErrorHandler.handleUnexpected(e, s);
     } finally {
       _uploadingCount--;
       _uploadAnchors.release(anchor);
+      if (multiResults != null) {
+        for (final result in multiResults) {
+          if (!enqueuedResults.contains(result)) {
+            unawaited(result.releaseOwnedFiles());
+          }
+        }
+      }
+      if (leases.isNotEmpty) {
+        unawaited(LivePhotoPicker.releaseUnclaimed(leases));
+      }
     }
   }
 
@@ -1099,27 +1359,58 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     required bool isAudio,
     required MarkdownInsertionAnchor anchor,
     bool voice = false,
+    List<String> extraOwnedTempPaths = const <String>[],
   }) async {
-    final prepared = await prepareMediaUpload(
-      context,
-      path: path,
-      name: name,
-      isAudio: isAudio,
-      voice: voice,
-    );
-    if (prepared == null || !mounted) return false;
-    _uploads.add(
-      UploadTaskRequest(
-        path: prepared.path,
-        name: prepared.name,
-        execute: prepared.execute,
-        onCompleted: (task, result) {
-          if (!mounted) return;
-          _uploadAnchors.insertBlock(anchor, prepared.markdown(result));
-        },
-      ),
-    );
-    return true;
+    final ownedExtras = List<String>.unmodifiable(extraOwnedTempPaths);
+    PreparedMediaUpload? prepared;
+    var enqueued = false;
+    try {
+      prepared = await prepareMediaUpload(
+        context,
+        path: path,
+        name: name,
+        isAudio: isAudio,
+        voice: voice,
+      );
+      if (prepared == null || !mounted) return false;
+      final preparedUpload = prepared;
+      final needsDispose =
+          preparedUpload.ownedTempPaths.isNotEmpty || ownedExtras.isNotEmpty;
+      final UploadDisposed? onDispose = needsDispose
+          ? () async {
+              await preparedUpload.releaseOwnedFiles();
+              if (ownedExtras.isNotEmpty) {
+                await _deleteOwnedTempFiles(ownedExtras);
+              }
+            }
+          : null;
+      _uploads.add(
+        UploadTaskRequest(
+          path: preparedUpload.path,
+          name: preparedUpload.name,
+          onDispose: onDispose,
+          execute: preparedUpload.execute,
+          onCompleted: (task, result) {
+            if (!mounted ||
+                !_uploads.isDeliveryActive(task.id, task.generation)) {
+              return;
+            }
+            _uploadAnchors.insertBlock(anchor, preparedUpload.markdown(result));
+          },
+        ),
+      );
+      enqueued = true;
+      return true;
+    } finally {
+      if (!enqueued) {
+        if (prepared != null) {
+          unawaited(prepared.releaseOwnedFiles());
+        }
+        if (ownedExtras.isNotEmpty) {
+          unawaited(_deleteOwnedTempFiles(ownedExtras));
+        }
+      }
+    }
   }
 
   Future<void> pickAndUploadMedia({required bool isAudio}) async {
@@ -1178,15 +1469,36 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
   /// 插入投票:构建对话框 → [poll] BBCode 块级插入。同帖多投票时
   /// name 必须唯一,按现有文本统计 poll 数决定 name=pollN。
   Future<void> insertPoll(BuildContext context) async {
+    final range = _uploadAnchors.captureRange();
     final existing = RegExp(r'\[poll[\s\]]')
         .allMatches(widget.controller.text)
         .length;
-    final spec = await showPollBuilderDialog(
-      context,
-      existingPollCount: existing,
-    );
-    if (spec == null || !mounted) return;
-    insertBlockSnippet(spec.toBBCode(existingPollCount: existing));
+    try {
+      final spec = await showPollBuilderDialog(
+        context,
+        existingPollCount: existing,
+      );
+      if (spec == null || !mounted) return;
+      final currentExisting = RegExp(r'\[poll[\s\]]')
+          .allMatches(widget.controller.text)
+          .length;
+      final snippet = spec.toBBCode(
+        existingPollCount: currentExisting > existing
+            ? currentExisting
+            : existing,
+      );
+      final currentText = widget.controller.text;
+      final start = snapToUtf16Boundary(currentText, range.start);
+      final needsLeadingNewline =
+          start > 0 && currentText[start - 1] != '\n';
+      _uploadAnchors.replaceRange(
+        range,
+        '${needsLeadingNewline ? '\n' : ''}$snippet\n',
+      );
+      widget.focusNode?.requestFocus();
+    } finally {
+      _uploadAnchors.releaseRange(range);
+    }
   }
 
   /// 语音消息:录音面板 → 上传([wrap=voice] 语音条标签)→ 插入。
@@ -1194,21 +1506,29 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
     final anchor = _uploadAnchors.capture();
     var registered = false;
     _uploadingCount++;
+    String? voicePath;
+    var delegated = false;
     try {
       final path = await showVoiceRecorderSheet(context);
+      voicePath = path;
       if (path == null || !mounted) return;
+      delegated = true;
       registered = await _prepareMediaTask(
         path: path,
         name: p.basename(path),
         isAudio: true,
         voice: true,
         anchor: anchor,
+        extraOwnedTempPaths: <String>[path],
       );
     } catch (e, s) {
       AppErrorHandler.handleUnexpected(e, s);
     } finally {
       _uploadingCount--;
       if (!registered) _uploadAnchors.release(anchor);
+      if (!delegated && voicePath != null) {
+        unawaited(_deleteOwnedTempFiles(<String>[voicePath]));
+      }
     }
   }
 
@@ -1396,6 +1716,7 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
         ComposerDesktopViewport.maybeOf(context) != null) {
       final undo = widget.undoController;
       return ComposerDesktopWorkbench(
+        topBanner: widget.topBanner,
         anchor: widget.toolsAnchor,
         onExpandTools: widget.onToggleTools,
         onResetPinned: widget.onResetPinned,
@@ -1419,7 +1740,7 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
         ],
         controls: [
           if (widget.onSwitchToRich != null)
-            ComposerModeButton(rich: false, onPressed: widget.onSwitchToRich),
+            ComposerModeButton(rich: false, onPressed: _handleSwitchToRich),
           if (widget.showPreviewButton)
             ComposerPreviewButton(
               previewing: widget.isPreview,
@@ -1429,6 +1750,7 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
       );
     }
     return ComposerWorkbench(
+      topBanner: widget.topBanner,
       toolsAnchor: widget.toolsAnchor,
       onExpandTools: widget.onToggleTools,
       metadata: widget.metaBar,
@@ -1444,7 +1766,7 @@ class MarkdownToolbarState extends State<MarkdownToolbar> {
             ],
           ),
         if (widget.onSwitchToRich != null)
-          ComposerModeButton(rich: false, onPressed: widget.onSwitchToRich),
+          ComposerModeButton(rich: false, onPressed: _handleSwitchToRich),
         if (widget.showPreviewButton)
           ComposerPreviewButton(
             previewing: widget.isPreview,

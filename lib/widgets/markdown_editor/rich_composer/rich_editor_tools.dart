@@ -85,14 +85,17 @@ class RichEditorTool {
   const RichEditorTool({
     required this.id,
     required this.icon,
-    required this.label,
+    String? label,
+    String Function()? labelBuilder,
     required this.run,
     this.iconLabel,
     this.iconLabelBuilder,
     this.isActive,
     this.isEnabled,
     this.menuOptions,
-  });
+  }) : assert(label != null || labelBuilder != null),
+       _label = label,
+       _labelBuilder = labelBuilder;
 
   /// 稳定 id，用于 pin 偏好存储与快捷键查表。
   final String id;
@@ -105,7 +108,11 @@ class RichEditorTool {
   /// 按当前光标快照动态计算的紧凑字形（如标题按钮显示 H1..H6）。
   final String? Function(RichToolSnapshot snap)? iconLabelBuilder;
 
-  final String label;
+  final String? _label;
+  final String Function()? _labelBuilder;
+
+  /// 工具显示名称（支持静态文案或延迟读取本地化文案）。
+  String get label => _labelBuilder?.call() ?? _label!;
 
   /// 执行动作（带 [menuOptions] 的工具可为空实现）。
   final void Function(RichToolContext ctx) run;
@@ -145,22 +152,29 @@ class RichToolSnapshot {
 }
 
 /// 单块与跨块选区只有完整覆盖才高亮；折叠光标沿用内核的 pending marks。
+///
+/// 在 IR 活跃块下，[EditorState.normalizedSelection] 处于源坐标系，须先经
+/// [EditorState.toFoldedPosition] 折算回 L1 折叠坐标系后再对照权威 `marks` 判定。
 Set<MarkKind> richToolbarMarks(EditorState state) {
   if (state.selection?.isCollapsed != false) {
     return state.effectiveMarksAtCaret();
   }
   final range = state.normalizedSelection();
   if (range == null) return const {};
-  final fromIdx = state.indexOfBlock(range.$1.blockId);
-  final toIdx = state.indexOfBlock(range.$2.blockId);
+  final foldedStart = state.toFoldedPosition(range.$1);
+  final foldedEnd = state.toFoldedPosition(range.$2);
+  final fromIdx = state.indexOfBlock(foldedStart.blockId);
+  final toIdx = state.indexOfBlock(foldedEnd.blockId);
   if (fromIdx < 0 || toIdx < 0) return const {};
   final spans = <(EditableTextContent content, int start, int end)>[];
   for (var i = fromIdx; i <= toIdx; i++) {
     final block = state.blocks[i];
     if (block is! TextBlock) continue;
-    final start = i == fromIdx ? range.$1.offset.clamp(0, block.content.length) : 0;
+    final start = i == fromIdx
+        ? foldedStart.offset.clamp(0, block.content.length)
+        : 0;
     final end = i == toIdx
-        ? range.$2.offset.clamp(0, block.content.length)
+        ? foldedEnd.offset.clamp(0, block.content.length)
         : block.content.length;
     if (start < end) spans.add((block.content, start, end));
   }
@@ -236,6 +250,12 @@ final List<RichEditorTool> richEditorTools = [
     label: '行内剧透',
     run: (c) => c.onToggleInlineSpoiler(),
     isActive: (s) => s.has(MarkKind.spoilerInline),
+  ),
+  RichEditorTool(
+    id: 'clearFormatting',
+    icon: FontAwesomeIcons.eraser,
+    labelBuilder: () => S.current.toolbar_clearFormatting,
+    run: (c) => c.state.clearFormatting(),
   ),
   RichEditorTool(
     id: 'heading',
