@@ -82,7 +82,7 @@ class _TopicTitleColorDialogState extends State<TopicTitleColorDialog> {
                             _color = value;
                             _controller.text = _hex(value);
                           }),
-                          borderRadius: context.shapes.borderRadius(24),
+                          borderRadius: context.shapes.borderRadius(18),
                           child: Padding(
                             padding: const EdgeInsets.all(6),
                             child: Container(
@@ -90,7 +90,7 @@ class _TopicTitleColorDialogState extends State<TopicTitleColorDialog> {
                               height: 36,
                               decoration: BoxDecoration(
                                 color: Color(value),
-                                shape: BoxShape.circle,
+                                borderRadius: context.shapes.borderRadius(18),
                                 border: Border.all(color: scheme.outline),
                               ),
                               child: _color == value

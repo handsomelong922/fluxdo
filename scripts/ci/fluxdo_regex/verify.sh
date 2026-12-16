@@ -12,7 +12,7 @@ if grep -q '^application-debuggable' <<< "$manifest"; then exit 1; fi
 signers=$("$sdk/apksigner" verify --verbose --print-certs "$apk" | sed -nE 's/^[^[:cntrl:]]*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u)
 test "$signers" = "$cert" || { echo '::error::APK signer differs from the verified historical personal release'; exit 1; }
 entries=$(unzip -Z1 "$apk")
-for name in libfluxdo_net.so libflutter.so libapp.so; do
+for name in libfluxdo_core.so libflutter.so libapp.so; do
   grep -Fxq "lib/$abi/$name" <<< "$entries"
 done
 if grep '^lib/' <<< "$entries" | cut -d/ -f2 | grep -vx "$abi"; then exit 1; fi
