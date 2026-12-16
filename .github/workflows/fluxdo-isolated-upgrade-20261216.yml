@@ -1,0 +1,147 @@
+name: FluxDO isolated signed upgrade QA
+on:
+  push:
+    branches: [fluxdo-upgrade-validation/20261216]
+permissions:
+  actions: read
+jobs:
+  upgrade:
+    if: github.repository == 'handsomelong922/fluxdo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Wait only for the two exact preview runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: handsomelong922/fluxdo
+        run: |
+          set -euo pipefail
+          for pair in \
+            '49702488159 cc1c8dba7dbe51385233c9810f64af414af0f6f3' \
+            '49706196864 981faca358dd3dcc972cb4956c4a2fe27797ba61'; do
+            read -r id sha <<< "$pair"
+            for i in $(seq 1 100); do
+              state=$(gh api "repos/$GH_REPO/actions/runs/$id")
+              jq -e --arg sha "$sha" '.head_sha==$sha and (.head_branch|startswith("fluxdo-ui-validation/"))' <<< "$state" >/dev/null
+              if jq -e '.status=="completed"' <<< "$state" >/dev/null; then
+                jq -e '.conclusion=="success"' <<< "$state" >/dev/null
+                break
+              fi
+              [[ "$i" -lt 100 ]] || exit 1
+              sleep 25
+            done
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apks
+          run-id: 49702488159
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apks
+          run-id: 49706196864
+          github-token: ${{ github.token }}
+          path: new
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;36.0.0'
+      - name: Check historical signer on old and new x86_64
+        run: |
+          set -euo pipefail
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" verify --print-certs old/fluxdo-regex-x86_64.apk > "$RUNNER_TEMP/old.sig"
+          "$signer" verify --print-certs new/fluxdo-regex-x86_64.apk > "$RUNNER_TEMP/new.sig"
+          old=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/old.sig")
+          new=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/new.sig")
+          [[ "$old" =~ ^[0-9a-f]{64}$ && "$old" = "$new" ]]
+          echo "Same signer on the two already historically verified preview artifacts"
+      - name: Enable Android emulator virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare isolated upgrade test
+        run: |
+          cat > "$RUNNER_TEMP/upgrade.py" <<'PY'
+          import json, re, subprocess
+          import time
+          import xml.etree.ElementTree as ET
+
+          PKG = "com.github.lingyan000.fluxdo"
+          DATA = f"/data/user/0/{PKG}"
+          PREF = f"{DATA}/shared_prefs/FlutterSharedPreferences.xml"
+          def adb(*args, data=None):
+              return subprocess.run(("adb", *args), input=data, text=True, capture_output=True, check=True).stdout.strip()
+          def version():
+              value = re.search(r"versionCode=(\d+)", adb("shell", "dumpsys", "package", PKG))
+              assert value, "package has no installed versionCode"
+              return int(value.group(1))
+          def launch():
+              adb("shell", "am", "force-stop", PKG)
+              adb("logcat", "-c")
+              activity = adb("shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", PKG).splitlines()[-1]
+              assert activity.startswith(PKG + "/")
+              assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", activity)
+              for _ in range(24):
+                  fields = adb("shell", "dumpsys", "activity", "activities").splitlines()
+                  if any((("mResumedActivity" in line or "topResumedActivity" in line) and PKG + "/" in line) for line in fields):
+                      break
+                  time.sleep(2)
+              else:
+                  raise AssertionError("FluxDO did not reach foreground")
+              time.sleep(3)
+              assert adb("shell", "pidof", PKG)
+              assert f"Process: {PKG}," not in adb("logcat", "-d", "-s", "AndroidRuntime:E")
+          def read():
+              return ET.fromstring(adb("shell", "cat", PREF))
+          def write(root):
+              adb("shell", "cat > /data/local/tmp/fluxdo-qa-prefs.xml", data=ET.tostring(root, encoding="unicode"))
+              uid = adb("shell", "stat", "-c", "%u", DATA)
+              assert uid.isdigit() and uid != "0"
+              adb("shell", f"cp /data/local/tmp/fluxdo-qa-prefs.xml {PREF} && chown {uid}:{uid} {PREF} && chmod 660 {PREF} && restorecon {PREF}")
+          rule = r"(?:Coding\s*plan|冰[的の]|\biphone\b)|(?:求|收).{0,20}?邀请码"
+          values = {
+              "flutter.pref_topic_filter_regex_v1": json.dumps({"enabled": True, "pattern": rule}, ensure_ascii=False),
+              "flutter.pref_topic_card_style": json.dumps({"hideHomeAvatar": True, "titleColor": 0xFF336699}),
+          }
+          def verify():
+              root = read()
+              for name, expected in values.items():
+                  actual = root.find(f"./string[@name='{name}']")
+                  assert actual is not None and json.loads(actual.text) == json.loads(expected), f"Preference changed or disappeared: {name}"
+              assert root.find("./boolean[@name='flutter.pref_topic_filter_whole_word']").get("value") == "true"
+          adb("root")
+          adb("wait-for-device")
+          assert adb("shell", "id", "-u") == "0", "The disposable emulator must allow root to seed the fixture"
+          assert adb("install", "-g", "old/fluxdo-regex-x86_64.apk").endswith("Success")
+          old = version()
+          launch()
+          adb("shell", "am", "force-stop", PKG)
+          root = read()
+          for name, value in values.items():
+              for item in root.findall(f"./*[@name='{name}']"):
+                  root.remove(item)
+              ET.SubElement(root, "string", name=name).text = value
+          name = "flutter.pref_topic_filter_whole_word"
+          for item in root.findall(f"./*[@name='{name}']"):
+              root.remove(item)
+          ET.SubElement(root, "boolean", name=name, value="true")
+          write(root)
+          launch()
+          verify()
+          assert adb("install", "-r", "-g", "new/fluxdo-regex-x86_64.apk").endswith("Success")
+          new = version()
+          assert new > old
+          launch()
+          verify()
+          launch()
+          verify()
+          print(f"Same-signer x86_64 in-place upgrade {old} -> {new}; app resumed and seeded regex/style/whole-word values survived two restarts.")
+          PY
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: python3 "$RUNNER_TEMP/upgrade.py"
